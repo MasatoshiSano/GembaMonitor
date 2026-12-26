@@ -1,0 +1,7 @@
+build/
+*.iml
+.idea/
+.gradle/
+local.properties
+# Local device evidence and operational test record.
+docs/test-results.md
