@@ -3,5 +3,21 @@ build/
 .idea/
 .gradle/
 local.properties
+# Generated packages and private signing material.
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+# Local credentials and runtime records.
+.env
+.env.*
+*.log
+*.sqlite
+*.sqlite3
+*.db
 # Local device evidence and operational test record.
 docs/test-results.md
