@@ -29,12 +29,23 @@ final class Mailer {
     private static final String HOST = "smtp.gmail.com";
     private static final int PORT = 465;
     volatile String account = "", password = "", result = "送信履歴なし";
+    volatile String fromAlias = "", senderName = "シグナルタワー（自動通知）";
     volatile boolean enabled;
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(
         1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(32));
     private volatile Socket activeConnection;
     private final AtomicBoolean testInProgress = new AtomicBoolean();
     private volatile boolean closed;
+
+    boolean configured() {
+        return MailMessage.validAddress(account) && !password.isEmpty()
+            && (fromAlias.isEmpty() || MailMessage.validAddress(fromAlias)) && MailMessage.validSenderName(senderName);
+    }
+
+    String senderLabel() {
+        String address = MailMessage.senderAddress(account, fromAlias);
+        return senderName.isEmpty() ? address : senderName + " <" + address + ">";
+    }
 
     static String preview(String machine, int state, Store.Rule rule) {
         return preview(machine,state,Detector.label(state),rule);
@@ -69,8 +80,15 @@ final class Mailer {
 
     private void queue(String machine, int state, String stateText, Store.Rule rule, boolean test) {
         if (closed) return;
-        final String sender = account, credential = password;
-        if (!MailMessage.validAddress(sender) || credential.isEmpty()) {
+        final String login = account, credential = password, alias = fromAlias, name = senderName;
+        final String sender;
+        try {
+            sender = MailMessage.senderAddress(login, alias);
+        } catch (IllegalArgumentException exception) {
+            result = "送信失敗：SMTP の設定を確認してください";
+            return;
+        }
+        if (credential.isEmpty() || !MailMessage.validSenderName(name)) {
             result = "送信失敗：SMTP の設定を確認してください";
             return;
         }
@@ -93,14 +111,14 @@ final class Mailer {
         try {
             worker.execute(() -> {
                 try {
-                    if (!canSend(sender, credential, test)) {
+                    if (!canSend(login, credential, alias, name, test)) {
                         if (test) result = "テスト送信は設定変更により中止されました";
                         return;
                     }
-                    deliver(sender, credential, message, test);
+                    deliver(login, credential, alias, name, sender, message, test);
                     result = (test ? "テスト送信成功：" : "送信成功：") + machine + " / " + stateText;
                 } catch (Exception exception) {
-                    result = (test ? "テスト送信を確認できませんでした：" : "送信を確認できませんでした：") + "通信・アプリパスワード・宛先を確認してください";
+                    result = (test ? "テスト送信を確認できませんでした：" : "送信を確認できませんでした：") + "通信・アプリパスワード・送信元・宛先を確認してください";
                 } finally {
                     if (test) testInProgress.set(false);
                 }
@@ -111,15 +129,16 @@ final class Mailer {
         }
     }
 
-    private boolean canSend(String sender, String credential, boolean test) {
-        return !closed && (test ? !enabled : enabled) && sender.equals(account) && credential.equals(password);
+    private boolean canSend(String login, String credential, String alias, String name, boolean test) {
+        return !closed && (test ? !enabled : enabled) && login.equals(account) && credential.equals(password)
+            && alias.equals(fromAlias) && name.equals(senderName);
     }
 
-    private void deliver(String sender, String credential, MailMessage message, boolean test) throws IOException {
+    private void deliver(String login, String credential, String alias, String name, String sender, MailMessage message, boolean test) throws IOException {
         SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
         try (Socket connection = new Socket()) {
             activeConnection = connection;
-            if (!canSend(sender, credential, test)) throw new IOException("Disabled or settings changed");
+            if (!canSend(login, credential, alias, name, test)) throw new IOException("Disabled or settings changed");
             connection.connect(new InetSocketAddress(HOST, PORT), 10000);
             connection.setSoTimeout(10000);
             try (SSLSocket socket = (SSLSocket) factory.createSocket(connection, HOST, PORT, true)) {
@@ -138,13 +157,14 @@ final class Mailer {
                 expect(input, 220);
                 command(output, input, "EHLO signal-tower-monitor", 250);
                 command(output, input, "AUTH LOGIN", 334);
-                command(output, input, base64(sender), 334);
+                command(output, input, base64(login), 334);
                 command(output, input, base64(credential), 235);
                 command(output, input, "MAIL FROM:<" + sender + ">", 250);
                 for (String recipient : message.recipients) command(output, input, "RCPT TO:<" + recipient + ">", 250, 251);
-                if (!canSend(sender, credential, test)) throw new IOException("Disabled or settings changed");
+                if (!canSend(login, credential, alias, name, test)) throw new IOException("Disabled or settings changed");
                 command(output, input, "DATA", 354);
-                writeLine(output, "From: <" + sender + ">");
+                if (name.isEmpty()) writeLine(output, "From: <" + sender + ">");
+                else writeEncodedHeader(output, "From: ", name, " <" + sender + ">");
                 for (int i = 0; i < message.recipients.size(); i++) {
                     String prefix = i == 0 ? "To: " : " ";
                     String suffix = i + 1 < message.recipients.size() ? "," : "";
@@ -175,11 +195,14 @@ final class Mailer {
     }
 
     private static void writeSubject(BufferedWriter output, String subject) throws IOException {
-        String prefix = "Subject: ";
+        writeEncodedHeader(output, "Subject: ", subject, "");
+    }
+
+    private static void writeEncodedHeader(BufferedWriter output, String prefix, String value, String suffix) throws IOException {
         StringBuilder segment = new StringBuilder();
         int segmentBytes = 0;
-        for (int i = 0; i < subject.length();) {
-            int codePoint = subject.codePointAt(i);
+        for (int i = 0; i < value.length();) {
+            int codePoint = value.codePointAt(i);
             String character = new String(Character.toChars(codePoint));
             int size = character.getBytes(StandardCharsets.UTF_8).length;
             if (segmentBytes + size > 36) {
@@ -192,7 +215,7 @@ final class Mailer {
             segmentBytes += size;
             i += Character.charCount(codePoint);
         }
-        writeLine(output, prefix + "=?UTF-8?B?" + base64(segment.toString()) + "?=");
+        writeLine(output, prefix + "=?UTF-8?B?" + base64(segment.toString()) + "?=" + suffix);
     }
 
     private static void writeLine(BufferedWriter output, String line) throws IOException {

@@ -31,6 +31,15 @@ public final class MailMessageAcceptance {
         rejected("");
         rejected("invalid-address");
         rejected("operator@example.invalid\nRCPT TO:<other@example.invalid>");
+        check(MailMessage.senderAddress("account@example.invalid", "").equals("account@example.invalid"), "default sender is the login account");
+        check(MailMessage.senderAddress("account@example.invalid", "noreply@example.invalid").equals("noreply@example.invalid"), "verified alias can differ from login account");
+        try {
+            MailMessage.senderAddress("account@example.invalid", "noreply@example.invalid\r\nBcc: intruder@example.invalid");
+            throw new AssertionError("Sender header injection was accepted");
+        } catch (IllegalArgumentException expected) { }
+        check(MailMessage.validSenderName("シグナルタワー（自動通知）"), "Japanese display name");
+        check(MailMessage.validSenderName(""), "optional display name");
+        check(!MailMessage.validSenderName("Signal Tower\r\nBcc: test"), "sender header control characters rejected");
         System.out.println("PASS: offline email formatting, state/machine templates, multi-recipient validation; no mail sent");
     }
 }

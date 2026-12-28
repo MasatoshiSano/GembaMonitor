@@ -191,7 +191,7 @@ public class MainActivity extends Activity {
         notificationRuleButton=action("＋ 通知条件を追加",TEAL,Color.WHITE,this::rules);addAction(notificationPanel,notificationRuleButton);
         addressBookButton=action("宛先一覧（0件）",BG,INK,this::manageRecipients);addAction(notificationPanel,addressBookButton);
         section(notificationPanel,"送信設定");
-        addAction(notificationPanel,action("Gmailを設定する",BG,INK,this::smtp));
+        addAction(notificationPanel,action("送信元（Gmail）を設定する",BG,INK,this::smtp));
         notificationAutoButton=action("自動通知を有効にする",TEAL,Color.WHITE,this::toggleAutoMail);addAction(notificationPanel,notificationAutoButton);
         notificationResult=text("",13,MUTED,false);notificationResult.setPadding(0,0,0,dp(8));notificationPanel.addView(notificationResult);
 
@@ -838,7 +838,7 @@ public class MainActivity extends Activity {
         notificationChoose.setText(selected==null||creating?"通知したい設備を選ぶ":selected.name+"　変更");
         notificationRuleButton.setEnabled(total>0);
         addressBookButton.setText("宛先一覧（"+store.recipientDirectory.addresses().size()+"件）");
-        boolean connected=MailMessage.validAddress(mailer.account)&&!mailer.password.isEmpty();
+        boolean connected=mailer.configured();
         String sendStatus=(connected?"Gmail設定済み":"Gmail未設定")+" ・ "+(mailer.enabled?"自動送信 ON":"自動送信 OFF");
         if(!sendStatus.contentEquals(notificationStatusBadge.getText())){notificationStatusBadge.setText(sendStatus);notificationStatusBadge.setTextColor(mailer.enabled?TEAL:MUTED);notificationStatusBadge.setBackground(buttonBackground(mailer.enabled?0xffdcefeb:Color.WHITE));}
         notificationResult.setText(mailer.result);
@@ -1148,12 +1148,12 @@ public class MainActivity extends Activity {
     }
     private void confirmTestMail(Store.Machine machine,int state,Store.Rule rule){
         if(mailer.enabled){toast("Gmail 接続設定で自動送信を無効にしてください");return;}
-        if(!MailMessage.validAddress(mailer.account)||mailer.password.isEmpty()){toast("先に Gmail 接続設定でアカウントとアプリパスワードを保存してください");return;}
+        if(!mailer.configured()){toast("先に Gmail 接続設定でアカウントとアプリパスワードを保存してください");return;}
         try{
             MailMessage message=MailMessage.create(machine.name,state,machine.label(state),rule.recipients,rule.subject,rule.body);
             if(message.recipients.size()!=1){toast("テスト送信は宛先を1件にしてください");return;}
         }catch(IllegalArgumentException ex){toast("宛先・件名・本文を確認してください");return;}
-        String detail="実際のメールを1通送信します。\n送信元："+mailer.account+"\n設備："+machine.name+"\n状態："+machine.label(state)+"\n\n"+Mailer.preview(machine.name,state,machine.label(state),rule);
+        String detail="実際のメールを1通送信します。\n送信元："+mailer.senderLabel()+"\n設備："+machine.name+"\n状態："+machine.label(state)+"\n\n"+Mailer.preview(machine.name,state,machine.label(state),rule);
         new AlertDialog.Builder(this).setTitle("テスト送信の確認").setMessage(detail)
             .setPositiveButton("1通送信する",(d,w)->{
                 mailer.sendTest(machine.name,state,machine.label(state),rule);refresh();toast(mailer.result);
@@ -1166,19 +1166,28 @@ public class MainActivity extends Activity {
         TextView title=text(label,14,INK,true);title.setPadding(0,dp(8),0,0);parent.addView(title);EditText input=field(parent,hint,value);input.setContentDescription(label);return input;
     }
     private void smtp(){
-        LinearLayout v=form();v.addView(text("このアプリから通知メールを送るためのGmailを設定します。",15,INK,false));
-        EditText account=labeledField(v,"送信元のGmailアドレス","example@gmail.com",mailer.account);account.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);account.setSingleLine(true);
+        LinearLayout v=form();v.addView(text("1. Gmailに接続する",18,INK,true));
+        v.addView(text("通知専用のGmailアカウントも利用できます。",14,MUTED,false));
+        EditText account=labeledField(v,"接続用Gmailアドレス","example@gmail.com",mailer.account);account.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);account.setSingleLine(true);
         EditText pass=labeledField(v,"Googleのアプリパスワード",mailer.password.isEmpty()?"16文字のアプリパスワード":"保存済み（変更する場合だけ入力）","");pass.setInputType(129);pass.setSingleLine(true);
         v.addView(text("通常のGoogleパスワードとは別の16文字の認証用パスワードです。Googleの2段階認証を有効にして作成します。",13,MUTED,false));
         addAction(v,action("アプリパスワードの作り方・リンク",BG,INK,this::showAppPasswordHelp));
+        v.addView(text("2. 受信者に表示する送信元",18,INK,true));
+        EditText name=labeledField(v,"送信者名","シグナルタワー（自動通知）",mailer.senderName);name.setSingleLine(true);
+        EditText alias=labeledField(v,"別の送信元アドレス（任意）","例：noreply@example.com",mailer.fromAlias);alias.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);alias.setSingleLine(true);
+        v.addView(text("空欄の場合は接続用Gmailアドレスで送信します。別のアドレスはGoogle側で送信元として確認済みのものを入力してください。",13,MUTED,false));
+        addAction(v,action("Google公式：別のアドレスで送信する ↗",BG,TEAL,()->openOfficialLink("https://support.google.com/mail/answer/22370?hl=ja")));
         ScrollView scroll=new ScrollView(this);scroll.addView(v);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("送信元の設定").setView(scroll).setPositiveButton("設定を保存",null).setNegativeButton("取消",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
             String next=account.getText().toString().trim(),password=pass.getText().toString().replaceAll("\\s","");
+            String from=alias.getText().toString().trim(),displayName=name.getText().toString().trim();
             if(!MailMessage.validAddress(next)){account.setError("Gmailアドレスを確認してください");return;}
+            if(!from.isEmpty()&&!MailMessage.validAddress(from)){alias.setError("送信元アドレスを確認してください");return;}
+            if(!MailMessage.validSenderName(displayName)){name.setError("送信者名は80文字以内で入力してください");return;}
             if(password.isEmpty()&&next.equals(mailer.account))password=mailer.password;
             if(password.isEmpty()){pass.setError("アプリパスワードを入力してください");return;}
-            mailer.enabled=false;mailer.account=next;mailer.password=password;dialog.dismiss();refresh();toast("Gmail設定を保存しました。次は通知条件を設定してください。");
+            mailer.enabled=false;mailer.account=next;mailer.password=password;mailer.fromAlias=from;mailer.senderName=displayName;dialog.dismiss();refresh();toast("Gmail設定を保存しました。次は通知条件を設定してください。");
         }));dialog.show();
     }
     private void showAppPasswordHelp(){
@@ -1202,10 +1211,10 @@ public class MainActivity extends Activity {
     }
     private void toggleAutoMail(){
         if(mailer.enabled){mailer.enabled=false;refresh();return;}
-        if(!MailMessage.validAddress(mailer.account)||mailer.password.isEmpty()){toast("先に送信元Gmailを設定してください");smtp();return;}
+        if(!mailer.configured()){toast("先に送信元Gmailを設定してください");smtp();return;}
         boolean any=false;synchronized(store){for(Store.Machine m:store.machines)if(!m.rules.isEmpty()){any=true;break;}}
         if(!any){toast("先に通知する設備・状態・宛先を設定してください");return;}
-        new AlertDialog.Builder(this).setTitle("自動通知を有効にしますか？").setMessage("設定した設備の状態が変化すると、登録した宛先に実際のメールが送られます。")
+        new AlertDialog.Builder(this).setTitle("自動通知を有効にしますか？").setMessage("設定した設備の状態が変化すると、登録した宛先に実際のメールが送られます。\n\n送信元："+mailer.senderLabel())
             .setPositiveButton("有効にする",(d,w)->{mailer.enabled=true;refresh();}).setNegativeButton("取消",null).show();
     }
     class Overlay extends View {

@@ -22,6 +22,21 @@ final class MailMessage {
         return address != null && address.length() <= 254 && ADDRESS.matcher(address).matches();
     }
 
+    static String senderAddress(String account, String alias) {
+        if (!validAddress(account)) throw new IllegalArgumentException("Invalid SMTP account");
+        String address = alias.isEmpty() ? account : alias;
+        if (!validAddress(address)) throw new IllegalArgumentException("Invalid sender address");
+        return address;
+    }
+
+    static boolean validSenderName(String name) {
+        if (name == null || name.length() > 80) return false;
+        for (int i = 0; i < name.length(); i++) {
+            if (Character.isISOControl(name.charAt(i))) return false;
+        }
+        return true;
+    }
+
     static MailMessage create(String machine, int state, String recipients, String subject, String body) {
         if (state < 0 || state > 26) throw new IllegalArgumentException("Invalid notification state");
         return create(machine, state, Detector.label(state), recipients, subject, body);
