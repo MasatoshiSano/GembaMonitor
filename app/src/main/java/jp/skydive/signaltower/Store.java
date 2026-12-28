@@ -39,8 +39,17 @@ final class Store extends SQLiteOpenHelper {
         void reset(){for(Detector.Temporal timer:timers)timer.reset();Arrays.fill(latestLamps,Detector.UNKNOWN);current=-1;currentSince=0;}
     }
     static final class Rule { String recipients="", subject="", body=""; }
+    static final class PeopleZone {
+        String id=UUID.randomUUID().toString(), name="";
+        final RectF area=new RectF();
+        final PeopleCounter.Temporal timer=new PeopleCounter.Temporal();
+        int current=PeopleCounter.UNKNOWN;
+        long currentSince;
+        void reset(){timer.reset();current=PeopleCounter.UNKNOWN;currentSince=0;}
+    }
     static final class Entry {String id; long time; int state; Entry(String i,long t,int s){id=i;time=t;state=s;}}
     final ArrayList<Machine> machines=new ArrayList<>();
+    final ArrayList<PeopleZone> peopleZones=new ArrayList<>();
     final RecipientDirectory recipientDirectory=new RecipientDirectory();
     private final Context context;
     Store(Context c){super(c,"signals.db",null,1);context=c;load();}
@@ -53,6 +62,9 @@ final class Store extends SQLiteOpenHelper {
         for(Machine m:machines){ArrayList<Entry> entries=history(m.id,1);if(!entries.isEmpty()&&entries.get(0).state>=0){
             Entry previous=entries.get(0);long end=Math.min(System.currentTimeMillis(),Math.max(previous.time,heartbeat));record(m,-1,end);
         }}
+        for(PeopleZone zone:peopleZones){ArrayList<Entry> entries=history(zone.id,1);if(!entries.isEmpty()&&entries.get(0).state>=0){
+            Entry previous=entries.get(0);long end=Math.min(System.currentTimeMillis(),Math.max(previous.time,heartbeat));record(zone,-1,end);
+        }}
     }
     synchronized void delete(Machine m){
         machines.remove(m);
@@ -60,6 +72,8 @@ final class Store extends SQLiteOpenHelper {
         getWritableDatabase().delete("history","id=?",new String[]{m.id});
     }
     synchronized void record(Machine m,int state,long time){getWritableDatabase().execSQL("INSERT INTO history VALUES (?,?,?)",new Object[]{m.id,time,state});}
+    synchronized void record(PeopleZone zone,int count,long time){getWritableDatabase().execSQL("INSERT INTO history VALUES (?,?,?)",new Object[]{zone.id,time,count});}
+    synchronized void delete(PeopleZone zone){peopleZones.remove(zone);save();getWritableDatabase().delete("history","id=?",new String[]{zone.id});}
     synchronized ArrayList<Entry> history(String id,int limit){
         ArrayList<Entry> out=new ArrayList<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,time,state FROM history WHERE id=? ORDER BY rowid DESC LIMIT ?",new String[]{id,String.valueOf(limit)})){
@@ -98,7 +112,8 @@ final class Store extends SQLiteOpenHelper {
                 all.put(o.put("lamps",lamps).put("rules",rules));
             }
             JSONArray recipients=new JSONArray();for(String address:recipientDirectory.addresses())recipients.put(address);
-            context.getSharedPreferences("settings",0).edit().putString("machines",all.toString()).putString("notificationRecipients",recipients.toString()).apply();
+            JSONArray zones=new JSONArray();for(PeopleZone zone:peopleZones)zones.put(new JSONObject().put("id",zone.id).put("name",zone.name).put("area",rect(zone.area)));
+            context.getSharedPreferences("settings",0).edit().putString("machines",all.toString()).putString("notificationRecipients",recipients.toString()).putString("peopleZones",zones.toString()).apply();
         }catch(JSONException e){throw new IllegalStateException(e);}
     }
     private void load(){
@@ -115,6 +130,10 @@ final class Store extends SQLiteOpenHelper {
             }
         }catch(JSONException e){android.util.Log.e("SignalTower","Settings parsing failed");}
         android.content.SharedPreferences prefs=context.getSharedPreferences("settings",0);
+        try{
+            JSONArray zones=new JSONArray(prefs.getString("peopleZones","[]"));
+            for(int i=0;i<zones.length();i++){JSONObject item=zones.getJSONObject(i);PeopleZone zone=new PeopleZone();zone.id=item.getString("id");zone.name=item.getString("name");zone.area.set(rect(item.getJSONArray("area")));if(!zone.area.isEmpty())peopleZones.add(zone);}
+        }catch(JSONException e){android.util.Log.e("SignalTower","People zones parsing failed");}
         if(prefs.contains("notificationRecipients")){
             try{JSONArray entries=new JSONArray(prefs.getString("notificationRecipients","[]"));for(int i=0;i<entries.length();i++)recipientDirectory.learnLegacy(entries.getString(i));}
             catch(JSONException e){android.util.Log.e("SignalTower","Recipient directory parsing failed");}

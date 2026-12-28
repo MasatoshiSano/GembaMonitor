@@ -51,6 +51,7 @@ final class BrowserServer {
     static String html(Store store,boolean remote){return html(store,remote,"15m",null);}
     static String html(Store store,boolean remote,String range,DashboardPage.DateWindow dates){
         ArrayList<DashboardPage.Equipment> equipment=new ArrayList<>();
+        ArrayList<DashboardPage.PeopleArea> people=new ArrayList<>();
         synchronized(store){
             for(Store.Machine m:store.machines){
                 boolean ready=!m.area.isEmpty();
@@ -62,7 +63,13 @@ final class BrowserServer {
                 for(Store.Entry e:entries)changes.add(new DashboardPage.Change(e.time,e.state));
                 equipment.add(new DashboardPage.Equipment(m.id,m.name,m.colors,m.current,m.currentSince,ready,changes,m.latestLamps));
             }
+            for(Store.PeopleZone zone:store.peopleZones){
+                ArrayList<DashboardPage.Change> changes=new ArrayList<>();
+                List<Store.Entry> entries=dates==null?store.history(zone.id,250):store.historyBetween(zone.id,dates.start,dates.end);
+                for(Store.Entry entry:entries)changes.add(new DashboardPage.Change(entry.time,entry.state));
+                people.add(new DashboardPage.PeopleArea(zone.id,zone.name,zone.current,zone.currentSince,changes));
+            }
         }
-        return DashboardPage.render(equipment,System.currentTimeMillis(),remote,range,dates);
+        return DashboardPage.render(equipment,people,System.currentTimeMillis(),remote,range,dates);
     }
 }

@@ -41,6 +41,16 @@ final class DashboardPage {
         Change(long time, int state) { this.time = time; this.state = state; }
     }
 
+    static final class PeopleArea {
+        final String id,name;
+        final int current;
+        final long currentSince;
+        final List<Change> newestFirst;
+        PeopleArea(String id,String name,int current,long currentSince,List<Change> newestFirst){
+            this.id=id;this.name=name;this.current=current;this.currentSince=currentSince;this.newestFirst=newestFirst;
+        }
+    }
+
     static final class Equipment {
         final String id, name;
         final String[] colors;
@@ -112,18 +122,23 @@ final class DashboardPage {
         return render(equipment,now,remote,requestedRange,null);
     }
     static String render(List<Equipment> equipment, long now, boolean remote, String requestedRange, DateWindow dates) {
+        return render(equipment,java.util.Collections.emptyList(),now,remote,requestedRange,dates);
+    }
+
+    static String render(List<Equipment> equipment,List<PeopleArea> people,long now,boolean remote,String requestedRange,DateWindow dates) {
         String range = normalizeRange(requestedRange);
-        long start = dates==null?startTime(equipment, now, range):dates.start;
+        long start = dates==null?startTime(equipment,people,now,range):dates.start;
         long end=dates==null?now:dates.end;
         String today=new SimpleDateFormat("yyyy-MM-dd",Locale.JAPAN).format(new Date(now));
         StringBuilder page = new StringBuilder(32768);
-        page.append("<!doctype html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>シグナルタワー</title><style>")
-            .append(STYLE).append("</style></head><body data-query='").append(dates==null?"range="+range:"from="+dates.from+"&amp;to="+dates.to).append("'><header><div class='top'><div class='brand'><div class='brandmark' aria-hidden='true'><i></i><i></i><i></i></div><h1>シグナルタワー</h1></div><div class='connection'>");
+        page.append("<!doctype html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>現場モニター</title><style>")
+            .append(STYLE).append(".people-number{font-size:34px;font-weight:750;color:#116b83;font-variant-numeric:tabular-nums;line-height:1.15}.people-number small{font-size:15px;margin-left:4px}.people-bar .seg{display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;color:white;font-size:11px;font-weight:700}.people-bar{height:26px}.people-card .card-title{margin-bottom:6px}.people-zones{margin-bottom:24px}.people-periods td{font-variant-numeric:tabular-nums}.people-periods td:nth-child(2){white-space:nowrap}")
+            .append("</style></head><body data-query='").append(dates==null?"range="+range:"from="+dates.from+"&amp;to="+dates.to).append("'><header><div class='top'><div class='brand'><div class='brandmark' aria-hidden='true'><i></i><i></i><i></i></div><h1>現場モニター</h1></div><div class='connection'>");
         if (remote) page.append("<b id='connection'>接続中</b>");
         page.append("<span id='updated'>最終更新 ").append(date(now)).append("</span></div></div></header><main>");
         // Range controls survive refreshes. All equipment timelines use the same window.
         if (remote) {
-            page.append("<div class='section-head'><div><h2>表示期間</h2><p>全設備の時間軸を合わせて表示</p></div><div class='range-picker' role='group' aria-label='タイムラインの表示期間'>");
+            page.append("<div class='section-head'><div><h2>表示期間</h2><p>全設備・人数エリアの時間軸を合わせて表示</p></div><div class='range-picker' role='group' aria-label='タイムラインの表示期間'>");
             for (int i = 0; i < RANGE_KEYS.length; i++) {
                 page.append("<button type='button' data-range='").append(RANGE_KEYS[i]).append("' aria-pressed='")
                     .append(dates==null&&RANGE_KEYS[i].equals(range)).append("'>").append(RANGE_LABELS[i]).append("</button>");
@@ -143,9 +158,18 @@ final class DashboardPage {
         } else {
             page.append("<div class='equipment-grid'>");
             for (Equipment machine : equipment) currentCard(page, machine);
-            page.append("</div><div class='section-head'><div><h2>タイムライン・変化履歴</h2><p>").append(date(start)).append(" 〜 ").append(date(dates==null?end:end-1)).append("</p></div></div>")
+            page.append("</div>");
+        }
+        if(!people.isEmpty()){
+            page.append("<div class='section-head'><h2>人数エリアの現在状態</h2><span class='summary'>登録 <strong>").append(people.size()).append("</strong> エリア</span></div><div class='equipment-grid people-zones'>");
+            for(PeopleArea zone:people)peopleCard(page,zone);
+            page.append("</div>");
+        }
+        if(!equipment.isEmpty()||!people.isEmpty()){
+            page.append("<div class='section-head'><div><h2>タイムライン・変化履歴</h2><p>").append(date(start)).append(" 〜 ").append(date(dates==null?end:end-1)).append("</p></div></div>")
                 .append("<div class='legend'><span><i class='swatch off'></i>消灯</span><span><i class='swatch on'></i>点灯</span><span><i class='swatch blink'></i>点滅</span><span><i class='swatch paused'></i>中断・判定待ち</span><span><i class='swatch none'></i>未記録</span></div><div class='timeline-stack'>");
             for (Equipment machine : equipment) timeline(page, machine, start, end, Math.min(now,end),dates!=null);
+            for (PeopleArea zone : people) peopleTimeline(page,zone,start,end,Math.min(now,end));
             page.append("</div>");
         }
         page.append("</div></main>");
@@ -153,7 +177,7 @@ final class DashboardPage {
         return page.append("</body></html>").toString();
     }
 
-    private static long startTime(List<Equipment> equipment, long now, String range) {
+    private static long startTime(List<Equipment> equipment,List<PeopleArea> people,long now,String range) {
         for (int i = 0; i < RANGE_KEYS.length - 1; i++) {
             if (RANGE_KEYS[i].equals(range)) return now - RANGE_LENGTHS[i];
         }
@@ -161,6 +185,7 @@ final class DashboardPage {
         for (Equipment machine : equipment) {
             for (Change change : machine.newestFirst) start = Math.min(start, change.time);
         }
+        for(PeopleArea zone:people)for(Change change:zone.newestFirst)start=Math.min(start,change.time);
         return start == now ? now - 15 * MINUTE : Math.min(start, now - MINUTE);
     }
 
@@ -207,10 +232,7 @@ final class DashboardPage {
             if (cursor < end) segment(page, cursor, end, "#e2e8ed", "未記録", false);
             page.append("</div></div>");
         }
-        page.append("<div class='axis' aria-label='全設備共通の時間軸'>");
-        String format = end - start >= 24 * 60 * MINUTE ? "MM/dd HH:mm" : "HH:mm";
-        SimpleDateFormat clock = new SimpleDateFormat(format, Locale.JAPAN);
-        for (int i = 0; i <= 4; i++) page.append("<span>").append(clock.format(new Date(start + (end - start) * i / 4))).append("</span>");
+        axis(page,start,end);
         List<Change> displayed=new ArrayList<>();for(Change change:machine.newestFirst)if(!calendar||(change.time>=start&&change.time<end))displayed.add(change);
         page.append("</div><details id='history-").append(safe(machine.id)).append("'><summary>変化履歴 <span>").append(displayed.size())
             .append(calendar?"件（指定期間）</span></summary>":"件（直近250件）</span></summary>");
@@ -224,6 +246,52 @@ final class DashboardPage {
             page.append("</tbody></table></div>");
         }
         page.append("</details></section>");
+    }
+
+    private static void axis(StringBuilder page,long start,long end){
+        page.append("<div class='axis' aria-label='全設備共通の時間軸'>");
+        String format=end-start>=24*60*MINUTE?"MM/dd HH:mm":"HH:mm";
+        SimpleDateFormat clock=new SimpleDateFormat(format,Locale.JAPAN);
+        for(int i=0;i<=4;i++)page.append("<span>").append(clock.format(new Date(start+(end-start)*i/4))).append("</span>");
+    }
+
+    private static String countLabel(int count){return count<0?"中断・判定待ち":count+"人";}
+
+    private static void peopleCard(StringBuilder page,PeopleArea zone){
+        page.append("<section class='card people-card'><div class='card-title'><h3>").append(safe(zone.name))
+            .append("</h3><span class='badge").append(zone.current>=0?" active'>人数確定":"'>判定待ち").append("</span></div><div class='people-number'>");
+        if(zone.current>=0)page.append(zone.current).append("<small>人</small>");else page.append("—<small>人</small>");
+        page.append("</div><p class='changed'>").append(zone.currentSince>0?"状態確定 "+date(zone.currentSince):"人数確定待ち").append("</p></section>");
+    }
+
+    private static void peopleTimeline(StringBuilder page,PeopleArea zone,long start,long end,long observedEnd){
+        page.append("<section class='timeline' data-people-id='").append(safe(zone.id)).append("'><h3>").append(safe(zone.name))
+            .append(" <span class='badge'>人数</span></h3><div class='track'><span class='lane-label'>人数</span><div class='bar people-bar' role='img' aria-label='人数の時間軸'>");
+        StringBuilder rows=new StringBuilder();long cursor=start;int periods=0;
+        for(int j=zone.newestFirst.size()-1;j>=0;j--){
+            Change change=zone.newestFirst.get(j);
+            long from=Math.max(cursor,Math.max(start,change.time));
+            long to=Math.min(observedEnd,j==0?observedEnd:zone.newestFirst.get(j-1).time);
+            if(to<=from)continue;
+            if(from>cursor)segment(page,cursor,from,"#e2e8ed","未記録",false);
+            int count=change.state;
+            String background=count<0?"#273b4c":count==0?"#98a5b3":count==1?"#2585a4":count==2?"#176f99":count==3?"#235da5":"#4746a6";
+            page.append("<span class='seg' title='").append(date(from)).append(" – ").append(date(to)).append(" ｜ ").append(countLabel(count))
+                .append("' style='background:").append(background).append(";flex-grow:").append(to-from).append(";'>").append(count<0?"—":count+"人").append("</span>");
+            rows.append("<tr><td>").append(date(from)).append("</td><td>").append(date(to)).append("</td><td>").append(countLabel(count)).append("</td><td>").append(duration(to-from)).append("</td></tr>");
+            cursor=to;periods++;
+        }
+        if(cursor<end)segment(page,cursor,end,"#e2e8ed","未記録",false);
+        page.append("</div></div>");axis(page,start,end);
+        page.append("</div><details id='people-history-").append(safe(zone.id)).append("'><summary>人数の滞在履歴 <span>").append(periods).append("区間</span></summary>");
+        if(periods==0)page.append("<p class='caption'>この期間の人数記録はありません。</p>");
+        else page.append("<div class='table-wrap people-periods'><table><thead><tr><th>開始</th><th>終了</th><th>人数</th><th>時間</th></tr></thead><tbody>").append(rows).append("</tbody></table></div>");
+        page.append("</details></section>");
+    }
+
+    private static String duration(long millis){
+        long seconds=millis/1000;
+        return (seconds>=3600?(seconds/3600)+"時間":"")+(seconds>=60?(seconds/60%60)+"分":"")+(seconds%60)+"秒";
     }
 
     private static void segment(StringBuilder page, long from, long to, String background, String label, boolean outline) {

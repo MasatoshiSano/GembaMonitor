@@ -1,6 +1,6 @@
-# シグナルタワー監視アプリ / Signal Tower Monitor
+# 現場モニター / Signal Tower Monitor
 
-Android端末1台の背面カメラで複数設備の信号灯（積層表示灯）を同時監視し、点灯・消灯・点滅を判定するアプリです。設備ごとの状態と変化時刻を記録し、同じWi-Fi上のPCやスマートフォンから確認できます。
+Android端末1台の背面カメラで複数設備の信号灯（積層表示灯）と作業エリアの人数を同時監視するアプリです。点灯・消灯・点滅、人数、変化時刻を記録し、同じWi-Fi上のPCやスマートフォンから確認できます。
 
 ![システム構成図](docs/architecture.svg)
 
@@ -10,6 +10,7 @@ Android端末1台の背面カメラで複数設備の信号灯（積層表示灯
 - 設備登録、発光面指定、点灯色の自動推定、点灯・消灯校正を順に案内するウィザード。端末に日本語の読み上げ音声がある場合は音声案内にも対応します。
 - 各段の明るさと色を校正し、点灯・消灯・点滅を独立判定。照明条件別の見本を追加できます。
 - 端末内SQLiteの状態履歴と、同一Wi-Fiで閲覧できる設備別のタイムライン。
+- エリア別の人物検出・人数集計、入退場による人数の変化、開始・終了時刻と継続時間。信号灯と人数を共通の時間軸で確認できます。
 - 設備と状態の組み合わせ別のメール通知ルール、複数宛先、Gmail SMTPと確認付きテスト送信。
 
 ## 操作方法
@@ -40,6 +41,16 @@ Androidアプリに表示されたURL（例 `http://端末のIPアドレス:8080
 - 開始日と終了日をカレンダーで選び「この期間を表示」を押すと、両日を含む指定期間の変化履歴を端末のデータベースから取得します。現在状態のカードは引き続き最新値を表示します。
 - すべての設備を共通の時間軸で比較でき、個別の変化履歴も開けます。
 - 点灯は実線、点滅は縞模様、消灯は灰色、中断・判定待ちは濃色で表示します。
+- 人数エリアを登録すると、現在の人数、人数別の色付きタイムライン、人数が継続した区間の開始・終了と時間を表示します。信号灯と同じ時刻目盛りとカレンダーフィルターを使います。
+
+### 人数エリアを登録する
+
+1. 「人数」→「人数エリアを追加」を選び、カメラ映像上で数えたい作業場所を指で囲みます。
+2. エリア名を入力し「このエリアを保存」を押します。必要に応じ、拡大・移動・角の調整で範囲を修正し、別のエリアも追加します。
+3. 「人数・設備の監視を開始」を押します。カメラ映像に検出した人物の枠と足元の点が表示され、登録エリアの人数が更新されます。
+4. 「履歴」またはPCの同一Wi-Fi画面を開くと、信号灯と人数を同じ時間軸で比較できます。人数エリアの「人数の滞在履歴」を開くと、開始・終了・人数・継続時間を確認できます。
+
+人物枠の足元中心が指定エリア内にある場合に計数します。重なるエリアではそれぞれに計数されます。登録エリア全体を周辺の余白とともに切り出して拡大し、人物検出を端末内で行います。写真・顔・個人IDは記録しません。人数は短時間の変動を確認してから記録し、検出できない時間や監視停止は判定待ち・中断として扱います。遠距離の人物、遮蔽、画面端、服装や照明によって計数誤差が生じるため設置条件で確認してください。
 
 ## Gmailのアプリパスワードを作成する
 
@@ -48,7 +59,7 @@ Androidアプリに表示されたURL（例 `http://端末のIPアドレス:8080
 1. 送信元として使うGoogleアカウントにログインします。
 2. [Googleの2段階認証設定](https://myaccount.google.com/signinoptions/two-step-verification) を開き、有効になっていることを確認します。
 3. [アプリパスワード作成画面](https://myaccount.google.com/apppasswords) を開きます。本人確認を求められた場合は、Googleの画面で操作してください。
-4. アプリ名として `シグナルタワー` と入力し、「作成」を押します。
+4. アプリ名として `現場モニター` と入力し、「作成」を押します。
 5. 発行されたアプリパスワードを、Androidアプリの「通知」→「送信元（Gmail）を設定する」に接続用Gmailアドレスと一緒に入力し、保存します。
 
 AndroidのGmail設定内「アプリパスワードの作り方・リンク」から、Googleの2段階認証設定、アプリパスワード作成、公式ヘルプへ直接移動できます。
@@ -59,7 +70,7 @@ AndroidのGmail設定内「アプリパスワードの作り方・リンク」�
 
 独自ドメインがない場合は、[Googleアカウントの作成](https://accounts.google.com/signup)から通知専用のGmailアドレスを作成できます。希望するユーザー名の空き状況は登録画面で確認してください。そのアカウントでアプリパスワードを発行し、接続用Gmailアドレスとして設定します。
 
-- 「送信者名」は受信メールに表示する名前です。初期値は「シグナルタワー（自動通知）」です。
+- 「送信者名」は受信メールに表示する名前です。初期値は「現場モニター（自動通知）」です。
 - `noreply@example.com` のような独自ドメインのアドレスは、アドレスを保有し、Googleアカウントで送信元として承認されている場合に「別の送信元アドレス（任意）」へ設定できます。[Google公式の別アドレス送信設定](https://support.google.com/mail/answer/22370?hl=ja)
 - 別の送信元を空欄にすると接続用Gmailから送信します。テスト送信時は受信メールで表示名・送信元を確認してください。Google側の設定により接続用アカウントが表示されることがあります。
 
@@ -101,7 +112,7 @@ Codexで取得した `SignalTowerMonitor` フォルダーをプロジェクト�
 
 ### 2. 開発環境を準備する
 
-このプロジェクトはJavaとAndroid標準APIを使用しています。外部AndroidライブラリやGradleプラグインは不要です。
+このプロジェクトはJavaとAndroid標準APIを使用しています。人数検出にはGoogle LiteRT 1.4.2とEfficientDet-Lite0の学習済みモデルを利用します。Gradleプラグインは不要です。
 
 ### 必要な開発環境
 
@@ -123,7 +134,15 @@ Test-Path "$env:ANDROID_HOME\build-tools\36.0.0\aapt2.exe"
 Test-Path "$env:ANDROID_HOME\platform-tools\adb.exe"
 ```
 
-JDK 17が表示され、各 `Test-Path` が `True` になることを確認します。不足する場合は [Android SDK](https://developer.android.com/studio) やJDKの導入を検討してください。Codexによるダウンロード・インストールは利用者の事前承認が必要です。プロジェクトのスクリプトはダウンロードや依存関係のインストールを実行しません。
+JDK 17が表示され、各 `Test-Path` が `True` になることを確認します。不足する場合は [Android SDK](https://developer.android.com/studio) やJDKの導入を検討してください。Codexによるダウンロード・インストールは利用者の事前承認が必要です。
+
+初回APKビルドには、承認後に人物検出の配布ファイル3点を取得します。ファイルのバージョンとSHA-256は `prepare-people-deps.ps1` で固定され、APKビルド時にも検証されます。既に取得済みの場合は再ダウンロード不要です。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\prepare-people-deps.ps1 -Download
+```
+
+配布元は [Google LiteRT Android](https://ai.google.dev/edge/litert/android) と [TensorFlow公式EfficientDet-Lite0サンプル](https://github.com/tensorflow/examples/blob/master/lite/examples/object_detection/raspberry_pi/setup.sh) です。LiteRTとモデルのライセンスはApache 2.0です。依存ファイルは `build/people-deps/` に置き、APKに同梱されます。通常の `build-apk.ps1` はネットワークに接続せず、不足やハッシュ不一致を報告します。
 
 ### 3. 自動試験とAPKのビルド
 
@@ -132,7 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test-core.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1
 ```
 
-`test-core.ps1` の8種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
+`test-core.ps1` の9種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1 -Sdk "$env:ANDROID_HOME" -JavaHome "$env:JAVA_HOME"
@@ -151,7 +170,7 @@ Android端末で開発者向けオプションとUSBデバッグを有効にし�
 & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r build\SignalTowerMonitor-debug.apk
 ```
 
-複数端末が接続されている場合は、対象端末を `adb -s <端末シリアル>` で指定します。ホーム画面の信号灯アイコン「シグナルタワー」を開きます。
+複数端末が接続されている場合は、対象端末を `adb -s <端末シリアル>` で指定します。ホーム画面の信号灯と人物のアイコン「現場モニター」を開きます。
 
 ### 5. 作業内容を同期する
 

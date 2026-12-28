@@ -29,7 +29,7 @@ final class Mailer {
     private static final String HOST = "smtp.gmail.com";
     private static final int PORT = 465;
     volatile String account = "", password = "", result = "送信履歴なし";
-    volatile String fromAlias = "", senderName = "シグナルタワー（自動通知）";
+    volatile String fromAlias = "", senderName = "現場モニター（自動通知）";
     volatile boolean enabled;
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(
         1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(32));

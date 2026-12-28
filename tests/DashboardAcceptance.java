@@ -70,6 +70,21 @@ public final class DashboardAcceptance {
         check(!calendar.contains("<td>"+DashboardPage.date(day.start-MINUTE)+"</td>"),"preceding state excluded from change table");
         check(!calendar.contains("<td>"+DashboardPage.date(day.end+MINUTE)+"</td>"),"following day excluded from change table");
         check(DashboardPage.render(Collections.singletonList(dated),day.start+2*MINUTE,true,"15m",day).contains("未記録"),"future portion of today stays unrecorded");
+        DashboardPage.PeopleArea peopleA=new DashboardPage.PeopleArea("zone-a","作業エリア <A>",2,NOW-2*MINUTE,
+            Arrays.asList(new DashboardPage.Change(NOW-2*MINUTE,2),new DashboardPage.Change(NOW-4*MINUTE,1),new DashboardPage.Change(NOW-7*MINUTE,0),new DashboardPage.Change(NOW-20*MINUTE,-1)));
+        DashboardPage.PeopleArea peopleB=new DashboardPage.PeopleArea("zone-b","作業エリア B",0,NOW-MINUTE,
+            Arrays.asList(new DashboardPage.Change(NOW-MINUTE,0),new DashboardPage.Change(NOW-3*MINUTE,3)));
+        String combined=DashboardPage.render(machines,Arrays.asList(peopleA,peopleB),NOW,true,"15m",null);
+        check(count(combined,"class='timeline'")==5&&count(combined,"data-people-id=")==2,"three signal towers and two occupancy tracks share timeline");
+        check(count(combined,"aria-label='全設備共通の時間軸'")==5,"every track shares identical axis");
+        check(combined.contains("作業エリア &lt;A&gt;")&&combined.contains("id='people-history-zone-a'")&&combined.contains("id='people-history-zone-b'"),"independent escaped area names and histories");
+        check(combined.contains("<td>2人</td><td>2分0秒</td>")&&combined.contains("<td>0人</td><td>3分0秒</td>"),"start/end and accurate occupancy durations");
+        check(combined.contains("<td>中断・判定待ち</td>")&&combined.contains("<td>3人</td>"),"unknown distinct from zero and 3 people");
+        DashboardPage.PeopleArea dateZone=new DashboardPage.PeopleArea("date-zone","人数期間",3,day.start+MINUTE,
+            Arrays.asList(new DashboardPage.Change(day.start+MINUTE,3),new DashboardPage.Change(day.start-MINUTE,1)));
+        String filtered=DashboardPage.render(Collections.emptyList(),Collections.singletonList(dateZone),day.start+3*MINUTE,true,"15m",day);
+        check(filtered.contains("<td>"+DashboardPage.date(day.start)+"</td><td>"+DashboardPage.date(day.start+MINUTE)+"</td><td>1人</td><td>1分0秒</td>"),"occupancy before date range carried to left boundary");
+        check(filtered.contains("<td>3人</td><td>2分0秒</td>")&&filtered.contains("未記録"),"current count stops at observed time and future is unrecorded");
         if(args.length>0){
             DashboardPage.Equipment press=new DashboardPage.Equipment("press-1","プレス1号機",new String[]{"赤","黄","緑"},21,NOW-2*MINUTE,true,
                 Arrays.asList(new DashboardPage.Change(NOW-2*MINUTE,21),new DashboardPage.Change(NOW-7*MINUTE,9),new DashboardPage.Change(NOW-15*MINUTE,0)));
@@ -77,7 +92,7 @@ public final class DashboardAcceptance {
                 Arrays.asList(new DashboardPage.Change(NOW-MINUTE,17),new DashboardPage.Change(NOW-9*MINUTE,4),new DashboardPage.Change(NOW-15*MINUTE,0)));
             DashboardPage.Equipment packing=new DashboardPage.Equipment("packing-3","包装3号機",new String[]{"赤","黄","緑","青","白"},177,NOW-3*MINUTE,true,
                 Arrays.asList(new DashboardPage.Change(NOW-3*MINUTE,177),new DashboardPage.Change(NOW-11*MINUTE,91),new DashboardPage.Change(NOW-15*MINUTE,0)));
-            Files.write(Paths.get(args[0]),DashboardPage.render(Arrays.asList(press,line,packing),NOW,false,"15m").getBytes(StandardCharsets.UTF_8));
+            Files.write(Paths.get(args[0]),DashboardPage.render(Arrays.asList(press,line,packing),Arrays.asList(peopleA,peopleB),NOW,false,"15m",null).getBytes(StandardCharsets.UTF_8));
         }
         System.out.println("PASS: dashboard cards, 11 aligned timeline lanes, histories, calendar range, date boundaries, refresh preservation, empty and escaped content");
     }

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" lang="ja">
-<title>信号灯モニターの利用イメージとシステム構成</title>
+<title>現場モニターの利用イメージとシステム構成</title>
 <defs>
  <style>
  text{font-family:"Yu Gothic UI","Meiryo","Noto Sans CJK JP",sans-serif;fill:#142e45;font-size:24px}
@@ -16,10 +16,10 @@
  </g>
 </defs>
 <rect width="1600" height="900" fill="#eef3f6"/>
-<text x="58" y="80" style="font-size:52px;font-weight:bold">スマホ1台で、複数設備の信号灯を監視</text>
-<text x="60" y="132">設備ごとに1〜5灯を設定。同じ色でも位置別に消灯・点灯・点滅を判定します。3灯で27通り、5灯で243通りです。</text>
+<text x="58" y="80" style="font-size:43px;font-weight:bold">現場モニター　信号灯・人数をスマホ1台で監視</text>
+<text x="60" y="132">複数設備の信号灯を位置別に判定し、人物検出で指定した作業エリアの人数を記録。PCの共通時間軸で確認します。</text>
 <rect x="1290" y="48" width="251" height="52" rx="26" fill="#d1e9e6"/>
-<text x="1415" y="83" text-anchor="middle" class="teal b">設計案 ｜ 設備3台の例</text>
+<text x="1415" y="83" text-anchor="middle" class="teal b">設備3台＋人数</text>
 <rect x="55" y="180" width="610" height="660" rx="28" fill="#142e45"/>
 <text x="91" y="238" class="h w">Android で文字・音声ガイド</text>
 <rect x="91" y="271" width="538" height="305" rx="12" fill="#dae4e7"/>
@@ -27,25 +27,29 @@
 <g transform="translate(182 317)"><use href="#tower"/><rect x="-27" y="8" width="54" height="41" rx="6" fill="#ff3946"/><path d="M-61 10l-12 -9M-61 30h-15M61 10l12 -9M61 30h15" stroke="#e03145" stroke-width="4"/></g>
 <g transform="translate(360 317)"><use href="#tower"/><rect x="-27" y="8" width="54" height="41" rx="6" fill="#365679"/><rect x="-27" y="55" width="54" height="41" rx="6" fill="#aabac3"/><rect x="-27" y="102" width="54" height="41" rx="6" fill="#338aff"/></g>
 <g transform="translate(538 317)"><use href="#tower"/><rect x="-32" width="64" height="152" rx="10" fill="#243b4c"/><rect x="-27" y="5" width="54" height="25" rx="4" fill="#ff3946"/><rect x="-27" y="34" width="54" height="25" rx="4" fill="#ffd043"/><rect x="-27" y="63" width="54" height="25" rx="4" fill="#285e4b"/><rect x="-27" y="92" width="54" height="25" rx="4" fill="#365679"/><rect x="-27" y="121" width="54" height="25" rx="4" fill="#aabac3"/></g>
+<g fill="#186f99" stroke="#186f99" stroke-width="5" stroke-linecap="round"><rect x="225" y="395" width="102" height="126" rx="5" fill="none" stroke="#1687b9" stroke-width="3"/><circle cx="250" cy="429" r="10"/><path d="M250 444v34m-16 -15 16 -19 16 19m-16 15 -10 26m10 -26 10 26" fill="none"/><circle cx="300" cy="429" r="10"/><path d="M300 444v34m-16 -15 16 -19 16 19m-16 15 -10 26m10 -26 10 26" fill="none"/></g>
+<rect x="233" y="399" width="86" height="20" rx="4" fill="#186f99"/><text x="276" y="415" text-anchor="middle" class="w" style="font-size:15px;font-weight:bold">人数 2人</text>
 <g text-anchor="middle" class="b"><text x="182" y="550">1　赤黄緑</text><text x="360" y="550">2　青白青</text><text x="538" y="550">3　赤黄緑青白</text></g>
 <text x="94" y="632" class="w s">① まず設備名と灯数を登録し、全体を囲みます</text>
 <text x="94" y="684" class="w" style="font-size:20px">② 次に、案内に沿って各段を順番に囲みます</text>
 <text x="94" y="736" class="w s">③ 点灯見本を撮り、候補色を確認・修正します</text>
-<text x="94" y="788" class="w s">④ 消灯見本を撮ると、監視を開始できます</text>
+<text x="94" y="788" class="w s">④ 消灯見本、人数エリアを登録して監視開始</text>
 <path d="M665 506H720V369H775M720 506V725H775" fill="none" stroke="#00847e" stroke-width="6"/>
 <path d="M765 356l20 13 -20 13ZM765 712l20 13 -20 13Z" fill="#00847e"/>
 <rect x="785" y="180" width="760" height="400" rx="24" fill="white"/>
-<text x="821" y="235" class="h">同じ Wi-Fi で各設備を同じ時間軸で比較</text>
+<text x="821" y="235" class="h">同じ Wi-Fi で信号灯・人数を比較</text>
 <text x="822" y="293" class="s">現在の状態</text><text x="1080" y="293" class="s">09:00</text><text x="1260" y="293" class="s">09:05</text><text x="1452" y="293" class="s">09:10</text>
-<path d="M1080 310H1500M1080 382H1500M1080 454H1500" transform="translate(0 21)" stroke="#e6edf1" stroke-width="45"/>
-<text x="822" y="340" class="b">1　赤点滅</text><text x="822" y="412" class="b">2　下の青が点灯</text><text x="822" y="484" class="b">3　赤＋黄点灯</text>
-<rect x="1080" y="309" width="168" height="44" fill="#159769"/><rect x="1248" y="309" width="252" height="44" fill="url(#blink)"/>
-<rect x="1080" y="381" width="294" height="44" fill="#ffffff" stroke="#879bad"/><rect x="1374" y="381" width="126" height="44" fill="#287bd3"/>
-<rect x="1164" y="453" width="336" height="21" fill="#da3549"/><rect x="1164" y="476" width="336" height="21" fill="#f5bd26"/>
-<text x="822" y="547" class="s">09:04　設備1　赤点滅（トラブル）　→　09:07　設備2　下の青が点灯（復旧）</text>
+<path d="M1080 330H1500M1080 385H1500M1080 440H1500M1080 495H1500" stroke="#e6edf1" stroke-width="39"/>
+<text x="822" y="338" class="b">1　赤点滅</text><text x="822" y="393" class="b">2　下の青が点灯</text><text x="822" y="448" class="b">3　赤＋黄点灯</text><text x="822" y="503" class="b" fill="#186f99">作業エリア　2人</text>
+<rect x="1080" y="311" width="168" height="38" fill="#159769"/><rect x="1248" y="311" width="252" height="38" fill="url(#blink)"/>
+<rect x="1080" y="366" width="294" height="38" fill="#ffffff" stroke="#879bad"/><rect x="1374" y="366" width="126" height="38" fill="#287bd3"/>
+<rect x="1164" y="421" width="336" height="18" fill="#da3549"/><rect x="1164" y="442" width="336" height="18" fill="#f5bd26"/>
+<rect x="1080" y="476" width="84" height="38" fill="#98a5b3"/><rect x="1164" y="476" width="210" height="38" fill="#2585a4"/><rect x="1374" y="476" width="126" height="38" fill="#176f99"/>
+<g class="w b" text-anchor="middle" style="font-size:19px"><text x="1122" y="502">0人</text><text x="1269" y="502">1人</text><text x="1437" y="502">2人</text></g>
+<text x="822" y="554" class="s">人数履歴：開始時刻・終了時刻・人数・継続時間・カレンダー</text>
 <rect x="785" y="606" width="760" height="234" rx="24" fill="white"/>
 <text x="821" y="661" class="h">状態が変わったらメールで通知</text>
 <text x="822" y="712" class="s">各段の消灯・点灯・点滅を選び、複数の宛先・件名・本文を設定</text>
 <text x="822" y="757">本番では Gmail などの SMTP サーバーへ TLS で接続</text>
-<text x="822" y="804" class="teal b">テスト中はプレビューのみ。実際のメールは送りません。</text>
+<text x="822" y="804" class="teal b">通知送信は利用者が設定・有効化した場合のみ。</text>
 <text x="94" y="822" class="w" style="font-size:17px">音声案内は日本語の読み上げが利用できる端末で選べます。</text></svg>

@@ -15,7 +15,9 @@ try {
         app/src/main/java/jp/skydive/signaltower/RegionEditor.java `
         app/src/main/java/jp/skydive/signaltower/NotificationCondition.java `
         app/src/main/java/jp/skydive/signaltower/RecipientDirectory.java `
-        tests/DetectorAcceptance.java tests/MailMessageAcceptance.java tests/ImageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java tests/NotificationConditionAcceptance.java tests/RecipientDirectoryAcceptance.java
+        app/src/main/java/jp/skydive/signaltower/PeopleCounter.java `
+        app/src/main/java/jp/skydive/signaltower/PeopleFrame.java `
+        tests/DetectorAcceptance.java tests/MailMessageAcceptance.java tests/ImageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java tests/NotificationConditionAcceptance.java tests/RecipientDirectoryAcceptance.java tests/PeopleCounterAcceptance.java
     if ($LASTEXITCODE -ne 0) { throw 'Core test compilation failed.' }
     & (Join-Path $jdk 'java.exe') -cp $testOutput DetectorAcceptance
     if ($LASTEXITCODE -ne 0) { throw 'Core tests failed.' }
@@ -33,6 +35,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Notification condition tests failed.' }
     & (Join-Path $jdk 'java.exe') -cp $testOutput jp.skydive.signaltower.RecipientDirectoryAcceptance
     if ($LASTEXITCODE -ne 0) { throw 'Recipient directory tests failed.' }
+    & (Join-Path $jdk 'java.exe') -cp $testOutput jp.skydive.signaltower.PeopleCounterAcceptance
+    if ($LASTEXITCODE -ne 0) { throw 'People occupancy tests failed.' }
 } finally {
     Pop-Location
 }

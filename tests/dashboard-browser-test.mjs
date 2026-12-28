@@ -26,17 +26,21 @@ try{
     const command=(method,params={})=>new Promise((resolve,reject)=>{const key=++id;pending.set(key,packet=>packet.error?reject(Error(JSON.stringify(packet.error))):resolve(packet.result));ws.send(JSON.stringify({id:key,method,params}));});
     const evaluate=async expression=>{const result=await command('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.text);return result.result.value;};
     await command('Page.enable');await command('Page.navigate',{url:'http://127.0.0.1:'+port+'/'});
-    await waitFor(()=>evaluate("document.querySelectorAll('.card').length===3"),'dashboard load');
-    check(await evaluate("document.querySelectorAll('.timeline').length===3&&document.querySelectorAll('.bar').length===11"),'3 independent equipment timelines and 11 lamp lanes');
-    await evaluate("document.getElementById('history-A').open=true;document.querySelector('button[data-range=\"1h\"]').click()");
+    await waitFor(()=>evaluate("document.querySelectorAll('.card').length===5"),'dashboard load');
+    check(await evaluate("document.querySelectorAll('.timeline').length===5&&document.querySelectorAll('.bar:not(.people-bar)').length===11&&document.querySelectorAll('.people-bar').length===2"),'3 signal tower timelines and 2 occupancy lanes');
+    check(await evaluate("{const bars=Array.from(document.querySelectorAll('.bar,.people-bar'),e=>e.getBoundingClientRect());bars.every(r=>Math.abs(r.x-bars[0].x)<1&&Math.abs(r.width-bars[0].width)<1)}"),'signal towers and people are horizontally aligned on the same time scale');
+    await evaluate("document.getElementById('history-A').open=true;document.getElementById('people-history-zone-a').open=true;document.querySelector('button[data-range=\"1h\"]').click()");
     await waitFor(()=>evaluate("location.search==='?range=1h'&&document.querySelector('button[data-range=\"1h\"]').getAttribute('aria-pressed')==='true'"),'quick range');
     check(await evaluate("document.getElementById('history-A').open"),'quick range keeps expanded history');
     await evaluate("{const f=document.getElementById('calendar-filter');f.elements.from.value='2026-12-25';f.elements.to.value='2026-12-25';f.requestSubmit();}");
-    await waitFor(()=>evaluate("document.querySelectorAll('details summary span').length===3&&Array.from(document.querySelectorAll('details summary span')).every(x=>x.textContent.includes('1件（指定期間）'))"),'calendar response');
-    check(await evaluate("location.search==='?from=2026-12-25&to=2026-12-25'&&document.querySelectorAll('.bar').length===11"),'calendar query and correct per-machine histories');
+    await waitFor(()=>evaluate("document.querySelectorAll('details[id^=history-] summary span').length===3&&Array.from(document.querySelectorAll('details[id^=history-] summary span')).every(x=>x.textContent.includes('1件（指定期間）'))"),'calendar response');
+    check(await evaluate("location.search==='?from=2026-12-25&to=2026-12-25'&&document.querySelectorAll('.bar:not(.people-bar)').length===11&&document.querySelectorAll('.people-bar').length===2"),'calendar query and correct machine/people histories');
+    check(await evaluate("document.querySelector('#people-history-zone-a tbody').textContent.includes('2人')&&document.querySelector('#people-history-zone-a tbody').textContent.includes('2分0秒')&&document.querySelector('#people-history-zone-b tbody').textContent.includes('3人')"),'independent occupancy counts and interval duration');
     await delay(3400);
-    check(await evaluate("document.getElementById('history-A').open&&document.querySelector('input[name=from]').value==='2026-12-25'&&document.querySelector('input[name=to]').value==='2026-12-25'"),'calendar and history disclosure survive automatic refresh');
+    check(await evaluate("document.getElementById('history-A').open&&document.getElementById('people-history-zone-a').open&&document.querySelector('input[name=from]').value==='2026-12-25'&&document.querySelector('input[name=to]').value==='2026-12-25'"),'calendar and history disclosure survive automatic refresh');
     const screenshot=await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(workspace,'calendar-dashboard.png'),Buffer.from(screenshot.data,'base64'));
+    await evaluate("document.querySelector('[data-people-id=zone-a]').scrollIntoView({block:'start'})");
+    const peopleShot=await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(workspace,'people-dashboard.png'),Buffer.from(peopleShot.data,'base64'));
     await evaluate("{const f=document.getElementById('calendar-filter');f.elements.from.value='2026-12-26';f.elements.to.value='2026-12-25';f.requestSubmit();}");
     check(await evaluate("document.querySelector('input[name=to]').validationMessage.includes('終了日')&&location.search==='?from=2026-12-25&to=2026-12-25'"),'reversed calendar dates rejected in browser');
 }finally{if(ws)ws.close();if(edge)edge.kill();java.kill();}
