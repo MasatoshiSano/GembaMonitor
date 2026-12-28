@@ -10,7 +10,10 @@ try {
         app/src/main/java/jp/skydive/signaltower/MailMessage.java `
         app/src/main/java/jp/skydive/signaltower/FrameFeatures.java `
         app/src/main/java/jp/skydive/signaltower/DashboardPage.java `
-        tests/DetectorAcceptance.java tests/MailMessageAcceptance.java tests/ImageAcceptance.java tests/DashboardAcceptance.java
+        app/src/main/java/jp/skydive/signaltower/SetupGuide.java `
+        app/src/main/java/jp/skydive/signaltower/LampLocator.java `
+        app/src/main/java/jp/skydive/signaltower/RegionEditor.java `
+        tests/DetectorAcceptance.java tests/MailMessageAcceptance.java tests/ImageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java
     if ($LASTEXITCODE -ne 0) { throw 'Core test compilation failed.' }
     & (Join-Path $jdk 'java.exe') -cp $testOutput DetectorAcceptance
     if ($LASTEXITCODE -ne 0) { throw 'Core tests failed.' }
@@ -20,6 +23,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Image input tests failed.' }
     & (Join-Path $jdk 'java.exe') -cp $testOutput jp.skydive.signaltower.DashboardAcceptance
     if ($LASTEXITCODE -ne 0) { throw 'Dashboard tests failed.' }
+    & (Join-Path $jdk 'java.exe') -cp $testOutput jp.skydive.signaltower.SetupGuideAcceptance
+    if ($LASTEXITCODE -ne 0) { throw 'Setup guide tests failed.' }
+    & (Join-Path $jdk 'java.exe') -cp $testOutput jp.skydive.signaltower.LampLocatorAcceptance
+    if ($LASTEXITCODE -ne 0) { throw 'Lamp location and preview tests failed.' }
 } finally {
     Pop-Location
 }

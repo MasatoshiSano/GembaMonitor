@@ -41,26 +41,28 @@ final class BrowserServer {
         BufferedReader br=new BufferedReader(new InputStreamReader(client.getInputStream(),StandardCharsets.US_ASCII));String request=br.readLine();if(request==null)return;
         String[] pieces=request.split(" ");boolean get=pieces.length==3&&pieces[0].equals("GET");
         String target=get?pieces[1]:"";
-        boolean ok=target.equals("/")||target.matches("/\\?range=(15m|1h|8h|24h|all)");
+        DashboardPage.DateWindow dates=DashboardPage.DateWindow.fromTarget(target);
+        boolean ok=target.equals("/")||target.matches("/\\?range=(15m|1h|8h|24h|all)")||dates!=null;
         String range=target.startsWith("/?range=")?target.substring(8):"15m";
-        String html=ok?html(store,true,range):"Not found";byte[] body=html.getBytes(StandardCharsets.UTF_8);
+        String html=ok?html(store,true,range,dates):"Not found";byte[] body=html.getBytes(StandardCharsets.UTF_8);
         OutputStream out=client.getOutputStream();out.write(((ok?"HTTP/1.1 200 OK":"HTTP/1.1 404 Not Found")+"\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(body);out.flush();
     }
     static String date(long value){return DashboardPage.date(value);}
-    static String html(Store store,boolean remote){return html(store,remote,"15m");}
-    private static String html(Store store,boolean remote,String range){
+    static String html(Store store,boolean remote){return html(store,remote,"15m",null);}
+    static String html(Store store,boolean remote,String range,DashboardPage.DateWindow dates){
         ArrayList<DashboardPage.Equipment> equipment=new ArrayList<>();
         synchronized(store){
             for(Store.Machine m:store.machines){
                 boolean ready=!m.area.isEmpty();
                 for(int i=0;i<m.lampCount();i++){
-                    ready &= !m.lamps[i].isEmpty()&&!m.off[i].isEmpty()&&!m.on[i].isEmpty();
+                    ready &= !m.lamps[i].isEmpty()&&m.area.contains(m.lamps[i])&&!m.off[i].isEmpty()&&!m.on[i].isEmpty();
                 }
                 ArrayList<DashboardPage.Change> changes=new ArrayList<>();
-                for(Store.Entry e:store.history(m.id,250))changes.add(new DashboardPage.Change(e.time,e.state));
-                equipment.add(new DashboardPage.Equipment(m.id,m.name,m.colors,m.current,m.currentSince,ready,changes));
+                List<Store.Entry> entries=dates==null?store.history(m.id,250):store.historyBetween(m.id,dates.start,dates.end);
+                for(Store.Entry e:entries)changes.add(new DashboardPage.Change(e.time,e.state));
+                equipment.add(new DashboardPage.Equipment(m.id,m.name,m.colors,m.current,m.currentSince,ready,changes,m.latestLamps));
             }
         }
-        return DashboardPage.render(equipment,System.currentTimeMillis(),remote,range);
+        return DashboardPage.render(equipment,System.currentTimeMillis(),remote,range,dates);
     }
 }

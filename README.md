@@ -14,20 +14,30 @@ Android端末1台の背面カメラで複数設備の信号灯（積層表示灯
 
 ## 操作方法
 
-1. Android端末を横向きに固定し、監視する信号灯を背面カメラの画角内に入れます。カメラ権限を許可します。
-2. 「設備を登録」を選び、設備名・灯数を設定します。音声または画面の案内に従います。
-3. カメラ画面で設備の全体を囲みます。続いて案内される各段の発光面を囲みます。枠を描くたびに自動で次の段へ進みます。
-4. 各灯を点灯させ、「点灯したので色を確認」を押します。推定色を確認し、必要に応じて色を修正します。
-5. 点灯見本と消灯見本を順番に登録します。対象の灯がすべて指定の状態になったことを確認して保存してください。状態が混在する場合は個別校正、後でまとめて登録する場合は一括校正が使えます。
-6. 必要な設備を追加し、上部の「監視開始」を押します。状態が確定するまで数秒待ちます。
-7. 「履歴」で設備別の変化を確認します。朝・昼・夜などの条件で再校正するときは「設備設定」から追加見本を登録します。
+「はじめての設定を開始」を押すと、次の8段階を画面と音声で案内します。
+
+1. スマホを横向きに固定し、カメラに映ることを確認します。カメラ権限を許可します。
+2. 映像で監視する設備の信号灯全体を指で囲みます。
+3. 設備の名前を入力します。
+4. 信号灯の段数を1〜5から選びます。
+5. ランプを点灯して「位置を自動認識する」を押します。番号と推定色付きの枠を確認します。違う枠をタップするか「修正する段を選ぶ」を選び、＋と−で拡大・縮小し、枠の内側をドラッグして移動、角をドラッグしてサイズを調整できます。位置を認識できないときは手動で上から順に囲めます。
+6. すべてのランプを点灯し、認識された色を確認します。自動認識できない色は選び直せます。全部を同時に点灯できない場合は「1段ずつ登録する」を選びます。
+7. ランプを消灯し、消えた状態を保存します。1段ずつの登録も可能です。
+8. 「監視を開始する」を押すか、別の設備を追加します。
+
+途中まで保存して後から設定を続けることもできます。「履歴」で設備別の変化を確認し、朝・昼・夜などの条件が変わったときは「設備」から見本を追加します。
+
+設定済み・設定途中の設備は「設備」→「設定を確認・変更」から削除できます。「登録済みの設備を管理」では一括削除もできます。削除する設備の設定、見本、履歴、通知条件が削除されます。
+
+v0.4.1から新規設備では、画面上に表示される映像と同じ座標の色・明るさの特徴量で判定します。旧バージョンで登録済みの設備の判定が不安定な場合は、「設備」→「設定を確認・変更」→「判定が違う場合：見本を登録し直す」を選択し、点灯と消灯の見本を登録し直してください。設備名、発光面の位置、履歴、通知条件は保持されます。
 
 ### PCから監視する
 
 Androidアプリに表示されたURL（例 `http://端末のIPアドレス:8080/`）を、同じWi-Fiに接続したPCのブラウザーで開きます。
 
 - 現在状態が設備ごとのカードで表示されます。
-- 15分・1時間・8時間・24時間・全履歴の時間軸を切り替えられます（設備ごとに取得した直近250件の範囲）。
+- 15分・1時間・8時間・24時間・直近250件の時間軸を切り替えられます（設備ごとに取得した直近250件の範囲）。
+- 開始日と終了日をカレンダーで選び「この期間を表示」を押すと、両日を含む指定期間の変化履歴を端末のデータベースから取得します。現在状態のカードは引き続き最新値を表示します。
 - すべての設備を共通の時間軸で比較でき、個別の変化履歴も開けます。
 - 点灯は実線、点滅は縞模様、消灯は灰色、中断・判定待ちは濃色で表示します。
 
@@ -39,17 +49,17 @@ Androidアプリに表示されたURL（例 `http://端末のIPアドレス:8080
 2. [Googleの2段階認証設定](https://myaccount.google.com/signinoptions/two-step-verification) を開き、有効になっていることを確認します。
 3. [アプリパスワード作成画面](https://myaccount.google.com/apppasswords) を開きます。本人確認を求められた場合は、Googleの画面で操作してください。
 4. アプリ名として `シグナルタワー` と入力し、「作成」を押します。
-5. 発行されたアプリパスワードを、Androidアプリの「通知」→「Gmail 接続・送信設定」に送信元のGmailアドレスと一緒に入力し、保存します。
+5. 発行されたアプリパスワードを、Androidアプリの「通知」→「Gmailを設定する」に送信元のGmailアドレスと一緒に入力し、保存します。
 
 認証情報はソースコード、GitHub、チャット、メール本文に記載しないでください。アプリパスワードはアプリ起動中だけ保持し、再起動時は再入力が必要です。アカウントの種類や管理設定によって作成できない場合があります。詳細は[Google公式ヘルプ](https://support.google.com/mail/answer/185833?hl=ja)を参照してください。
 
 ### 通知の設定とテスト送信
 
-1. 「通知」で対象設備と、通知する各段の状態（消灯・点灯・点滅）を選択します。
+1. 「通知」で送信元Gmailを登録し、対象設備と通知する各段の状態（消灯・点灯・点滅）を選択します。全段が指定された状態に一致した場合に通知します。
 2. 宛先・件名・本文を登録します。複数宛先はカンマ区切りで入力できます。
 3. 件名と本文の `{machine}` は設備名、`{state}` は状態に展開されます。「文面プレビュー」で確認して保存します。
 4. 送信テストは自動送信を無効にしたまま、宛先を1件にして「テスト送信（1通）」を選択し、確認画面から送信します。
-5. 本番の自動通知を行う場合のみ、Gmail接続設定で本番メール送信を有効にします。
+5. 本番の自動通知を行う場合のみ、「自動通知を有効にする」を選び、確認画面で有効にします。
 
 ## 別のPCのCodexで開発を再開する
 
@@ -108,7 +118,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test-core.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1
 ```
 
-`test-core.ps1` の4種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
+`test-core.ps1` の6種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1 -Sdk "$env:ANDROID_HOME" -JavaHome "$env:JAVA_HOME"
@@ -127,7 +137,7 @@ Android端末で開発者向けオプションとUSBデバッグを有効にし�
 & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r build\SignalTowerMonitor-debug.apk
 ```
 
-複数端末が接続されている場合は、対象端末を `adb -s <端末シリアル>` で指定します。端末のホーム画面からアプリを開いて動作を確認します。v0.3.0のホーム画面上のアプリ名は「信号灯モニター」です。今後「シグナルタワー」に統一する方針です。
+複数端末が接続されている場合は、対象端末を `adb -s <端末シリアル>` で指定します。ホーム画面の信号灯アイコン「シグナルタワー」を開きます。
 
 ### 5. 作業内容を同期する
 
@@ -146,9 +156,12 @@ javac -encoding UTF-8 --release 8 -d build/core-tests \
   app/src/main/java/jp/skydive/signaltower/FrameFeatures.java \
   app/src/main/java/jp/skydive/signaltower/MailMessage.java \
   app/src/main/java/jp/skydive/signaltower/DashboardPage.java \
+  app/src/main/java/jp/skydive/signaltower/SetupGuide.java \
+  app/src/main/java/jp/skydive/signaltower/LampLocator.java \
+  app/src/main/java/jp/skydive/signaltower/RegionEditor.java \
   tests/DetectorAcceptance.java tests/ImageAcceptance.java \
-  tests/MailMessageAcceptance.java tests/DashboardAcceptance.java
-for test in DetectorAcceptance ImageAcceptance jp.skydive.signaltower.MailMessageAcceptance jp.skydive.signaltower.DashboardAcceptance; do
+  tests/MailMessageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java
+for test in DetectorAcceptance ImageAcceptance jp.skydive.signaltower.MailMessageAcceptance jp.skydive.signaltower.DashboardAcceptance jp.skydive.signaltower.SetupGuideAcceptance jp.skydive.signaltower.LampLocatorAcceptance; do
   java -cp build/core-tests "$test" || exit 1
 done
 ```
@@ -162,9 +175,13 @@ APK生成はWindowsで行うか、利用するOSに合わせて `build-apk.ps1` 
 | 検出ロジック | 1〜5灯の363通り、校正、点滅安定性、設備間の独立性 |
 | 画像入力 | 制御画像9枚、3設備11灯、3種類の照明、色推定、点滅、回転 |
 | メール | 複数宛先の検証、設備・状態の差し込み、オフライン文面作成 |
-| ダッシュボード | 設備カード、共通時間軸、個別履歴、期間切替、自動更新時の表示保持 |
+| ダッシュボード | 設備カード、共通時間軸、個別履歴、カレンダーの開始日・終了日と境界、期間切替、自動更新時の表示保持 |
+| 設定ガイド | 8段階の進捗、1〜5灯の案内順、途中設定の再開、監視開始の条件 |
+| ランプ位置と表示映像による判定 | 3照明・3設備11灯の位置推定・色確認、点灯・消灯・点滅、枠の移動・サイズ変更、同じ状態の見本の誤登録防止 |
 
 画像試験はPNGをJDKで読み込み、アプリと共通のNV21画像処理と検出ロジックを使用します。実機で画像を撮影するテストには[テスト画像ビューア](tests/fixture-viewer.html)を開いて使います。生成した制御画像の詳細は[画像入力試験](tests/fixtures/README.md)を参照してください。
+
+PCブラウザーのカレンダー操作は、既存のNode.js（22以上）、Microsoft Edge、JDK 17があるWindows環境で `powershell -NoProfile -ExecutionPolicy Bypass -File .\test-browser.ps1` を実行して再現できます。合成3設備のデータを使うローカル試験で、撮影やメール送信は行いません。スクリーンショットは `build/browser-test/calendar-dashboard.png` に生成します。
 
 ## ソース構成
 
@@ -172,8 +189,9 @@ Javaソースは `app/src/main/java/jp/skydive/signaltower/` にあります。
 
 | ファイル | 内容 |
 |---|---|
-| `MainActivity.java` | 監視画面、設定ウィザード、カメラ、音声案内 |
+| `MainActivity.java` / `SetupGuide.java` | 監視画面、設定ウィザード、カメラ、音声案内と登録順 |
 | `FrameFeatures.java` / `Detector.java` | 発光面の特徴取得と時系列判定 |
+| `LampLocator.java` / `RegionEditor.java` | ランプ位置・色の推定、表示映像の特徴取得、枠の位置と大きさの調整 |
 | `Store.java` | 設備設定、校正およびSQLite履歴 |
 | `BrowserServer.java` / `DashboardPage.java` | LANでのブラウザー閲覧とダッシュボード |
 | `Mailer.java` / `MailMessage.java` | SMTP、通知文面、送信制御 |
@@ -182,4 +200,4 @@ Javaソースは `app/src/main/java/jp/skydive/signaltower/` にあります。
 
 ## 運用条件
 
-アプリを前面に表示した状態で監視します。端末を固定・給電し、実物の信号灯と現場の照明で校正してください。履歴は端末内で保存し、設備ごとに直近250件を画面表示します。LAN内のブラウザー閲覧は信頼できるネットワークで利用してください。設備の安全制御は専用機器で行い、本アプリは状態監視の補助として使用します。
+アプリを前面に表示した状態で監視します。端末を固定・給電し、実物の信号灯と現場の照明で校正してください。履歴は端末内に保存し、標準表示では設備ごとに直近250件、PCのカレンダー検索では指定期間の履歴を表示します。LAN内のブラウザー閲覧は信頼できるネットワークで利用してください。設備の安全制御は専用機器で行い、本アプリは状態監視の補助として使用します。

@@ -10,6 +10,7 @@ import android.view.*;
 import android.widget.*;
 import java.net.*;
 import java.util.*;
+import static jp.skydive.signaltower.SetupGuide.*;
 
 public class MainActivity extends Activity {
     Store store;
@@ -17,19 +18,34 @@ public class MainActivity extends Activity {
     TextureView preview;
     Overlay overlay;
     FrameLayout image;
-    TextView status, guidance, monitorEmpty, wizardHeading, wizardInstruction, wizardDetail, notificationTitle, notificationResult, url;
+    TextView status, guidance, monitorEmpty, monitorSummary, wizardHeading, wizardInstruction, wizardDetail, notificationTitle, notificationResult, url;
     Button monitorButton, homeNav, setupNav, notificationNav, wizardPrimary, wizardBack, wizardSecondary, wizardTertiary, voiceButton, voiceRepeat, notificationChoose;
-    LinearLayout setupPanel, monitorPanel, notificationPanel, machineCards, wizardActions;
+    Button registerButton, browserButton, notificationRuleButton, notificationAutoButton, manageEquipmentButton;
+    Button zoomIn,zoomOut,zoomReset,zoomPan;
+    LinearLayout zoomControls;
+    LinearLayout setupPanel, setupPage, monitorPanel, notificationPanel, machineCards, wizardActions;
+    ProgressBar wizardProgress;
+    EditText wizardName;
+    RadioGroup wizardCount;
+    ScrollView wizardScroll;
     int page=0, wizardStage=0, wizardLamp=0;
-    static final int SETUP_HOME=0, AREA=1, REGION=2, COLOR=3, ON=4, OFF=5, DONE=6;
+    boolean creating, singleCalibration, reviewingEdit;
+    RectF draftArea=new RectF();
+    String draftName="";
+    String[] draftGuesses;
+    int draftCount=0;
+    Store.Machine previousSelection;
+    float zoomScale=1f,zoomX=.5f,zoomY=.5f;
+    boolean panMode;
     String lastCardKey="", lastSpoken="";
     android.speech.tts.TextToSpeech voice;
     boolean voiceReady, voiceAvailable=true, voiceEnabled=true;
     private int voiceSequence;
     private volatile String activeUtterance="";
-    private static final int INK=0xff253341, MUTED=0xff5b6b7b, TEAL=0xff087b72, BG=0xffedf2f6;
+    private static final int INK=0xff142d39, MUTED=0xff526673, TEAL=0xff076b62, BG=0xffeef3f5, NAVY=0xff102f3c;
     Spinner machines;
     volatile boolean monitoring;
+    volatile boolean previewAnalysis;
     volatile int generation;
     final java.util.concurrent.ExecutorService analyzer=java.util.concurrent.Executors.newSingleThreadExecutor();
     final java.util.concurrent.atomic.AtomicBoolean analyzing=new java.util.concurrent.atomic.AtomicBoolean();
@@ -55,81 +71,115 @@ public class MainActivity extends Activity {
     private int dp(int x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
     private void build(){
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);setContentView(root);
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setBackgroundColor(0xff183447);
-        header.setPadding(dp(5),dp(2),dp(5),dp(2));root.addView(header,new LinearLayout.LayoutParams(-1,dp(47)));
-        homeNav=nav(header,"監視",()->openPage(0));
-        setupNav=nav(header,"設備設定",()->openPage(1));
-        nav(header,"履歴",this::showHistory);
-        notificationNav=nav(header,"通知",()->openPage(2));
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setBackgroundColor(NAVY);
+        header.setPadding(dp(8),dp(4),dp(8),dp(4));root.addView(header,new LinearLayout.LayoutParams(-1,dp(56)));
+        TextView brand=text("シグナル\nタワー",15,Color.WHITE,true);brand.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(brand,new LinearLayout.LayoutParams(dp(100),-1));
+        homeNav=nav(header,"監視",()->navigate(0));
+        setupNav=nav(header,"設備",()->navigate(1));
+        nav(header,"履歴",()->leaveSetup(this::showHistory));
+        notificationNav=nav(header,"通知",()->navigate(2));
         status=text("カメラ準備中",12,0xffe2eff7,true);status.setGravity(Gravity.CENTER);
-        header.addView(status,new LinearLayout.LayoutParams(0,-1,1.4f));
-        monitorButton=action("監視開始",TEAL,Color.WHITE,()->{if(monitoring)stopMonitoring();else startMonitoring();});
-        header.addView(monitorButton,new LinearLayout.LayoutParams(dp(90),dp(40)));
+        header.addView(status,new LinearLayout.LayoutParams(0,-1,1.25f));
 
         LinearLayout body=new LinearLayout(this);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout cameraColumn=new LinearLayout(this);cameraColumn.setOrientation(1);cameraColumn.setBackgroundColor(0xff14242e);
-        body.addView(cameraColumn,new LinearLayout.LayoutParams(0,-1,1.75f));
+        body.addView(cameraColumn,new LinearLayout.LayoutParams(0,-1,1.45f));
         image=new FrameLayout(this);image.setBackgroundColor(Color.BLACK);cameraColumn.addView(image,new LinearLayout.LayoutParams(-1,0,1));
         preview=new TextureView(this);image.addView(preview,new FrameLayout.LayoutParams(-1,-1));
         overlay=new Overlay();image.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
+        image.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+            if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)fitPreview();
+        });
         preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
             public void onSurfaceTextureAvailable(SurfaceTexture texture,int w,int h){openCamera();}
             public void onSurfaceTextureSizeChanged(SurfaceTexture texture,int w,int h){fitPreview();}
             public boolean onSurfaceTextureDestroyed(SurfaceTexture texture){closeCamera();return true;}
             public void onSurfaceTextureUpdated(SurfaceTexture texture){}
         });
-        guidance=text("設備を登録して監視を始めましょう。",12,0xffe7f0f5,true);
-        guidance.setGravity(Gravity.CENTER_VERTICAL);guidance.setPadding(dp(8),0,dp(8),0);
-        cameraColumn.addView(guidance,new LinearLayout.LayoutParams(-1,dp(33)));
+        guidance=text("スマホを横向きに固定してください。",13,0xffe7f0f5,true);
+        guidance.setGravity(Gravity.CENTER_VERTICAL);guidance.setPadding(dp(10),dp(4),dp(10),dp(4));
+        LinearLayout cameraFooter=new LinearLayout(this);cameraFooter.setGravity(Gravity.CENTER_VERTICAL);cameraColumn.addView(cameraFooter,new LinearLayout.LayoutParams(-1,dp(48)));
+        cameraFooter.addView(guidance,new LinearLayout.LayoutParams(0,-1,1));
+        zoomControls=new LinearLayout(this);cameraFooter.addView(zoomControls,new LinearLayout.LayoutParams(-2,-1));
+        zoomOut=action("−",BG,INK,()->changeZoom(-.5f));zoomOut.setContentDescription("映像を縮小");
+        zoomIn=action("＋",BG,INK,()->changeZoom(.5f));zoomIn.setContentDescription("映像を拡大");
+        zoomReset=action("全体",BG,INK,this::resetZoom);zoomPan=action("移動",BG,INK,()->{panMode=!panMode;refresh();});
+        for(Button b:new Button[]{zoomOut,zoomIn,zoomReset,zoomPan}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(44));lp.leftMargin=dp(3);zoomControls.addView(b,lp);}
 
-        FrameLayout pages=new FrameLayout(this);pages.setBackgroundColor(Color.WHITE);body.addView(pages,new LinearLayout.LayoutParams(0,-1,1.1f));
+        FrameLayout pages=new FrameLayout(this);pages.setBackgroundColor(Color.WHITE);body.addView(pages,new LinearLayout.LayoutParams(0,-1,1.15f));
         monitorPanel=scrollPage(pages);
-        TextView monitorTitle=text("設備の状態",16,INK,true);monitorPanel.addView(monitorTitle);
-        monitorEmpty=text("",13,MUTED,false);monitorEmpty.setPadding(0,dp(6),0,dp(8));monitorPanel.addView(monitorEmpty);
+        TextView monitorTitle=text("設備の状態",21,INK,true);monitorPanel.addView(monitorTitle);
+        monitorSummary=text("",13,MUTED,false);monitorSummary.setPadding(0,dp(4),0,dp(8));monitorPanel.addView(monitorSummary);
+        monitorEmpty=text("",15,MUTED,false);monitorEmpty.setPadding(0,0,0,dp(12));monitorPanel.addView(monitorEmpty);
+        monitorButton=action("監視を開始",TEAL,Color.WHITE,()->{if(monitoring)stopMonitoring();else startMonitoring();});addAction(monitorPanel,monitorButton);
+        registerButton=action("はじめての設定を開始",TEAL,Color.WHITE,this::monitorSetupAction);addAction(monitorPanel,registerButton);
         machineCards=new LinearLayout(this);machineCards.setOrientation(1);monitorPanel.addView(machineCards);
-        addAction(monitorPanel,action("＋ 設備を登録",TEAL,Color.WHITE,()->{openPage(1);configureMachine(null);}));
-        url=text("",11,MUTED,false);url.setTextIsSelectable(true);monitorPanel.addView(url);
+        browserButton=action("PCで状態・履歴を見る",BG,INK,this::showBrowserAccess);addAction(monitorPanel,browserButton);
+        url=text("",12,MUTED,false);url.setTextIsSelectable(true);monitorPanel.addView(url);
 
-        setupPanel=scrollPage(pages);
-        LinearLayout voiceRow=new LinearLayout(this);voiceRow.setGravity(Gravity.CENTER_VERTICAL);setupPanel.addView(voiceRow,new LinearLayout.LayoutParams(-1,dp(38)));
-        wizardHeading=text("設備設定",16,INK,true);voiceRow.addView(wizardHeading,new LinearLayout.LayoutParams(0,-2,1));
-        voiceButton=action("音声 ON",BG,INK,this::toggleVoice);voiceRow.addView(voiceButton,new LinearLayout.LayoutParams(dp(79),dp(34)));
-        voiceRepeat=action("再生",BG,INK,()->{lastSpoken="";updateWizard(true);});
-        LinearLayout.LayoutParams repeatLayout=new LinearLayout.LayoutParams(dp(48),dp(34));repeatLayout.leftMargin=dp(4);voiceRow.addView(voiceRepeat,repeatLayout);
+        setupPage=new LinearLayout(this);setupPage.setOrientation(1);setupPage.setPadding(dp(10),dp(4),dp(10),dp(6));pages.addView(setupPage,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout voiceRow=new LinearLayout(this);voiceRow.setGravity(Gravity.CENTER_VERTICAL);setupPage.addView(voiceRow,new LinearLayout.LayoutParams(-1,dp(48)));
+        wizardHeading=text("設備設定",15,INK,true);voiceRow.addView(wizardHeading,new LinearLayout.LayoutParams(0,-2,1));
+        voiceButton=action("音声 ON",BG,INK,this::toggleVoice);voiceRow.addView(voiceButton,new LinearLayout.LayoutParams(dp(76),dp(44)));
+        voiceRepeat=action("もう一度",BG,INK,()->{lastSpoken="";updateWizard(true);});voiceRepeat.setContentDescription("案内をもう一度読み上げる");
+        LinearLayout.LayoutParams repeatLayout=new LinearLayout.LayoutParams(dp(70),dp(44));repeatLayout.leftMargin=dp(4);voiceRow.addView(voiceRepeat,repeatLayout);
+        wizardProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);wizardProgress.setMax(TOTAL_STEPS);
+        wizardProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));setupPage.addView(wizardProgress,new LinearLayout.LayoutParams(-1,dp(6)));
+        wizardScroll=new ScrollView(this);wizardScroll.setFillViewport(true);setupPage.addView(wizardScroll,new LinearLayout.LayoutParams(-1,0,1));
+        setupPanel=new LinearLayout(this);setupPanel.setOrientation(1);setupPanel.setPadding(0,dp(6),0,dp(6));wizardScroll.addView(setupPanel);
         machines=new Spinner(this);machines.setContentDescription("設備を選択");
-        setupPanel.addView(machines,new LinearLayout.LayoutParams(-1,dp(40)));
+        setupPanel.addView(machines,new LinearLayout.LayoutParams(-1,dp(48)));
         machines.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){
+                if(wizardStage!=SETUP_HOME||creating)return;
                 Store.Machine next=pos<store.machines.size()?store.machines.get(pos):null;
                 if(next!=selected){selected=next;drawMode=-2;wizardStage=SETUP_HOME;updateWizard(true);}
                 refresh();
             }
             public void onNothingSelected(AdapterView<?> p){}
         });
-        wizardInstruction=text("",17,INK,true);wizardInstruction.setPadding(0,dp(4),0,dp(3));setupPanel.addView(wizardInstruction);
-        wizardDetail=text("",12,MUTED,false);wizardDetail.setPadding(0,0,0,dp(6));setupPanel.addView(wizardDetail);
-        wizardPrimary=action("",TEAL,Color.WHITE,this::wizardPrimaryAction);addAction(setupPanel,wizardPrimary);
+        wizardInstruction=text("",20,INK,true);wizardInstruction.setPadding(0,dp(2),0,dp(5));setupPanel.addView(wizardInstruction);
+        wizardDetail=text("",14,MUTED,false);wizardDetail.setPadding(0,0,0,dp(8));setupPanel.addView(wizardDetail);
+        wizardName=new EditText(this);wizardName.setSingleLine();wizardName.setTextSize(18);wizardName.setHint("例：プレス機1");wizardName.setContentDescription("設備名");
+        wizardName.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        wizardName.setOnEditorActionListener((v,actionId,event)->{if(actionId==android.view.inputmethod.EditorInfo.IME_ACTION_NEXT){wizardPrimaryAction();return true;}return false;});
+        setupPanel.addView(wizardName,new LinearLayout.LayoutParams(-1,dp(52)));
+        wizardCount=new RadioGroup(this);wizardCount.setOrientation(LinearLayout.HORIZONTAL);wizardCount.setContentDescription("信号灯の段数");
+        for(int n=1;n<=5;n++){
+            RadioButton choice=new RadioButton(this);choice.setId(100+n);choice.setText(String.valueOf(n));choice.setTextSize(16);choice.setContentDescription(n+"段");
+            wizardCount.addView(choice,new RadioGroup.LayoutParams(0,dp(48),1));
+        }
+        setupPanel.addView(wizardCount,new LinearLayout.LayoutParams(-1,dp(52)));
         wizardActions=new LinearLayout(this);wizardActions.setOrientation(1);setupPanel.addView(wizardActions);
         wizardSecondary=action("",BG,INK,this::wizardSecondaryAction);
         wizardTertiary=action("",BG,INK,this::wizardTertiaryAction);
-        LinearLayout minorActions=new LinearLayout(this);wizardActions.addView(minorActions,new LinearLayout.LayoutParams(-1,dp(44)));
-        minorActions.addView(wizardSecondary,new LinearLayout.LayoutParams(0,-1,1));
-        LinearLayout.LayoutParams minor=new LinearLayout.LayoutParams(0,-1,1);minor.leftMargin=dp(4);minorActions.addView(wizardTertiary,minor);
-        wizardBack=action("戻る",BG,MUTED,this::wizardBackAction);addAction(wizardActions,wizardBack);
+        addAction(wizardActions,wizardTertiary);
+        manageEquipmentButton=action("登録済みの設備を管理",BG,INK,this::manageEquipment);addAction(wizardActions,manageEquipmentButton);
+        addAction(setupPage,wizardSecondary);
+        LinearLayout footer=new LinearLayout(this);footer.setGravity(Gravity.CENTER_VERTICAL);setupPage.addView(footer,new LinearLayout.LayoutParams(-1,dp(54)));
+        wizardBack=action("戻る",BG,INK,this::wizardBackAction);footer.addView(wizardBack,new LinearLayout.LayoutParams(dp(74),dp(50)));
+        wizardPrimary=action("",TEAL,Color.WHITE,this::wizardPrimaryAction);LinearLayout.LayoutParams nextLayout=new LinearLayout.LayoutParams(0,dp(50),1);nextLayout.leftMargin=dp(5);footer.addView(wizardPrimary,nextLayout);
 
         notificationPanel=scrollPage(pages);
-        notificationTitle=text("メール通知",16,INK,true);notificationPanel.addView(notificationTitle);
+        notificationTitle=text("メール通知",21,INK,true);notificationPanel.addView(notificationTitle);
+        notificationResult=text("",14,MUTED,false);notificationResult.setPadding(0,dp(4),0,dp(10));notificationPanel.addView(notificationResult);
+        section(notificationPanel,"1. 送信元のGmailを設定");
+        addAction(notificationPanel,action("Gmailを設定する",BG,INK,this::smtp));
+        section(notificationPanel,"2. 通知したい設備・状態を選ぶ");
         notificationChoose=action("設備を選択",BG,INK,this::chooseNotificationMachine);addAction(notificationPanel,notificationChoose);
-        addAction(notificationPanel,action("通知条件・文面を設定",TEAL,Color.WHITE,this::rules));
-        addAction(notificationPanel,action("Gmail 接続・送信設定",BG,INK,this::smtp));
-        notificationResult=text("",12,MUTED,false);notificationPanel.addView(notificationResult);
+        notificationRuleButton=action("通知する状態と宛先を設定",TEAL,Color.WHITE,this::rules);addAction(notificationPanel,notificationRuleButton);
+        section(notificationPanel,"3. 文面を確認してテスト");
+        notificationPanel.addView(text("設定した通知の文面画面からプレビュー、確認付きの1通送信ができます。",13,MUTED,false));
+        section(notificationPanel,"4. 自動通知を有効にする");
+        notificationAutoButton=action("自動通知を有効にする",TEAL,Color.WHITE,this::toggleAutoMail);addAction(notificationPanel,notificationAutoButton);
 
         populate();
         openPage(0);
     }
     private Button nav(LinearLayout bar,String label,Runnable run){
         Button item=action(label,0xff284653,Color.WHITE,run);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(39),1);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);
         lp.rightMargin=dp(3);bar.addView(item,lp);return item;
     }
     private void chooseNotificationMachine(){
@@ -145,22 +195,22 @@ public class MainActivity extends Activity {
     }
     private android.graphics.drawable.GradientDrawable buttonBackground(int fill){
         android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
-        shape.setColor(fill);shape.setCornerRadius(dp(6));return shape;
+        shape.setColor(fill);shape.setCornerRadius(dp(10));return shape;
     }
     private Button action(String title,int fill,int font,Runnable click){
-        Button button=new Button(this);button.setText(title);button.setAllCaps(false);button.setTextSize(13);
+        Button button=new Button(this);button.setText(title);button.setAllCaps(false);button.setTextSize(14);
         button.setTextColor(font);button.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         button.setMinHeight(0);button.setMinimumHeight(0);button.setMinWidth(0);button.setMinimumWidth(0);
-        button.setPadding(dp(6),0,dp(6),0);button.setBackground(buttonBackground(fill));
+        button.setPadding(dp(6),0,dp(6),0);button.setBackground(buttonBackground(fill));button.setElevation(0);button.setStateListAnimator(null);
         button.setOnClickListener(v->click.run());return button;
     }
     private void addAction(LinearLayout parent,Button button){
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(40));lp.bottomMargin=dp(5);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);button.setMinHeight(dp(48));lp.bottomMargin=dp(6);
         parent.addView(button,lp);
     }
     private LinearLayout scrollPage(FrameLayout pages){
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);pages.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(8),dp(4),dp(8),dp(8));scroll.addView(content);
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(content);
         return content;
     }
     private void section(LinearLayout parent,String title){
@@ -171,72 +221,157 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.rightMargin=dp(4);
         row.addView(action(a,BG,INK,runA),lp);row.addView(action(b,BG,INK,runB),new LinearLayout.LayoutParams(0,-1,1));
     }
+    private void navigate(int next){
+        if(next==page)return;
+        leaveSetup(()->openPage(next));
+    }
+    private void leaveSetup(Runnable next){
+        if(!creating){next.run();return;}
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("設備の登録を中断しますか？")
+            .setMessage(selected==null?"まだ設備名と灯数の登録が完了していません。":"ここまでの設定を保存すると、後から続きの作業ができます。")
+            .setNegativeButton("続ける",null).setNeutralButton("破棄する",(d,w)->{discardDraft();next.run();});
+        if(selected!=null)dialog.setPositiveButton("途中まで保存",(d,w)->{saveDraft();setStage(SETUP_HOME);next.run();});
+        dialog.show();
+    }
+    @Override public void onBackPressed(){
+        if(page==1&&wizardStage!=SETUP_HOME){wizardBackAction();return;}
+        if(page!=0){navigate(0);return;}
+        super.onBackPressed();
+    }
     private void openPage(int next){
         if(page==1&&next!=1&&drawMode!=-2)drawMode=-2;
         page=next;
+        if(page!=1)resetZoom();
         ((View)monitorPanel.getParent()).setVisibility(page==0?View.VISIBLE:View.GONE);
-        ((View)setupPanel.getParent()).setVisibility(page==1?View.VISIBLE:View.GONE);
+        setupPage.setVisibility(page==1?View.VISIBLE:View.GONE);
         ((View)notificationPanel.getParent()).setVisibility(page==2?View.VISIBLE:View.GONE);
         homeNav.setBackground(buttonBackground(page==0?TEAL:0xff284653));
         setupNav.setBackground(buttonBackground(page==1?TEAL:0xff284653));
         notificationNav.setBackground(buttonBackground(page==2?TEAL:0xff284653));
-        if(page==1){if(wizardStage==AREA)drawMode=-1;else if(wizardStage==REGION)drawMode=wizardLamp;updateWizard(true);}
+        if(page==1){if(wizardStage==AREA||wizardStage==NEW_AREA)drawMode=-1;else if(wizardStage==REGION)drawMode=wizardLamp;updateWizard(true);}
         else if(voiceReady)voice.stop();
         refresh();
     }
-    private int missingRegion(Store.Machine machine){for(int i=0;i<machine.lampCount();i++)if(machine.lamps[i].isEmpty())return i;return -1;}
+    private int missingRegion(Store.Machine machine){for(int i=0;i<machine.lampCount();i++)if(machine.lamps[i].isEmpty()||!machine.area.contains(machine.lamps[i]))return i;return -1;}
     private int missingReference(Store.Machine machine,boolean on){for(int i=0;i<machine.lampCount();i++)if((on?machine.on[i]:machine.off[i]).isEmpty())return i;return -1;}
-    private boolean ready(Store.Machine machine){return !machine.area.isEmpty()&&missingRegion(machine)<0&&missingReference(machine,false)<0&&missingReference(machine,true)<0;}
+    private boolean ready(Store.Machine machine){return machine!=null&&SetupGuide.ready(!machine.area.isEmpty(),missingRegion(machine),missingReference(machine,true),missingReference(machine,false));}
+    private void startNewSetup(){
+        if(creating){leaveSetup(this::startNewSetup);return;}
+        if(monitoring){new AlertDialog.Builder(this).setTitle("監視を一時停止しますか？")
+            .setMessage("新しい設備の設定中は監視を停止します。設定後に再開できます。")
+            .setPositiveButton("停止して設定する",(d,w)->{stopMonitoring();beginDraft();}).setNegativeButton("取消",null).show();return;}
+        beginDraft();
+    }
+    private void monitorSetupAction(){
+        if(!store.machines.isEmpty()){
+            boolean anyReady=false;for(Store.Machine machine:store.machines)anyReady|=ready(machine);
+            if(!anyReady){showEquipment(selected!=null?selected:store.machines.get(0));return;}
+        }
+        startNewSetup();
+    }
+    private void beginDraft(){
+        previousSelection=selected;selected=null;creating=true;draftArea.setEmpty();draftName="";draftGuesses=null;draftCount=0;singleCalibration=false;reviewingEdit=false;
+        wizardStage=FIX;wizardName.setText("");wizardCount.clearCheck();openPage(1);setStage(FIX);
+    }
+    private void saveDraft(){
+        if(!creating||selected==null)return;
+        synchronized(store){store.machines.add(selected);store.save();}
+        creating=false;previousSelection=null;populate();
+    }
+    private void discardDraft(){
+        creating=false;selected=previousSelection;previousSelection=null;draftArea.setEmpty();populate();setStage(SETUP_HOME);
+    }
+    private void saveMachineChanges(){if(!creating)store.save();}
+    private RectF setupArea(){return creating?draftArea:selected==null?null:selected.area;}
     private void startWizard(){
-        if(selected==null){configureMachine(null);return;}
-        stopMonitoring();openPage(1);
-        if(selected.area.isEmpty())setStage(AREA);
-        else if(missingRegion(selected)>=0){wizardLamp=missingRegion(selected);setStage(REGION);}
-        else if(missingReference(selected,true)>=0)setStage(COLOR);
-        else if(missingReference(selected,false)>=0)setStage(OFF);
-        else setStage(DONE);
+        if(selected==null){startNewSetup();return;}
+        if(monitoring){new AlertDialog.Builder(this).setTitle("監視を一時停止しますか？").setMessage("設備の設定を進めるには監視を停止します。")
+            .setPositiveButton("停止して設定する",(d,w)->{stopMonitoring();startWizard();}).setNegativeButton("取消",null).show();return;}
+        stopMonitoring();singleCalibration=false;openPage(1);
+        int missing=missingRegion(selected);
+        int stage=SetupGuide.resumeStep(!selected.area.isEmpty(),missing,missingReference(selected,true),missingReference(selected,false));
+        if(stage==REGION)wizardLamp=missing;
+        setStage(stage);
     }
     private void setStage(int stage){
-        wizardStage=stage;drawMode=stage==AREA?-1:stage==REGION?wizardLamp:-2;
+        wizardStage=stage;drawMode=stage==AREA||stage==NEW_AREA?-1:stage==REGION?wizardLamp:-2;
+        panMode=false;if(stage!=AREA&&stage!=NEW_AREA&&stage!=REGION&&stage!=REVIEW_REGION)resetZoom();
+        if(stage==NAME)wizardName.setText(draftName);
+        if(stage==COUNT){if(draftCount>0)wizardCount.check(100+draftCount);else wizardCount.clearCheck();}
+        if(stage==DONE&&creating&&ready(selected))saveDraft();
+        wizardScroll.scrollTo(0,0);
         updateWizard(true);refresh();
     }
     private void updateWizard(boolean speak){
         if(wizardHeading==null||wizardPrimary==null)return;
         String stage="",instruction="",detail="",primary="",secondary="",tertiary="",back="";
-        if(selected==null&&wizardStage!=SETUP_HOME)wizardStage=SETUP_HOME;
+        if(selected==null&&!creating&&wizardStage!=SETUP_HOME)wizardStage=SETUP_HOME;
         switch(wizardStage){
+            case FIX:
+                stage="スマホの準備";instruction="まず、スマホを横向きに固定してください。";
+                detail="監視したい信号灯が映像内にはっきり見える位置に置きます。";primary="固定しました";back="中止";break;
+            case NEW_AREA:
+                stage="設備を囲む";instruction="次に、信号灯を囲みましょう。";
+                detail="左の映像で、信号灯全体が入るように対角線を指でなぞります。";
+                if(!draftArea.isEmpty())primary="この枠で次へ";
+                back="戻る";break;
+            case NAME:
+                stage="設備の名前";instruction="この設備の名前を教えてください。";
+                detail="あとから見てすぐ分かる名前を入力します。";primary="次へ";back="戻る";break;
+            case COUNT:
+                stage="信号灯の段数";instruction="信号灯は何段ありますか？";
+                detail="色が同じ段も1段ずつ数えてください。";primary="次へ";back="戻る";break;
             case AREA:
-                stage="1 / 4　設備の範囲";instruction="まず、設備全体を囲んでください。";detail="画面の設備を左上から右下へ指でなぞります。";
-                primary="枠を描き直す";back="設定一覧へ";break;
+                stage="設備の範囲";instruction="設備の信号灯全体を囲んでください。";detail="映像の設備を左上から右下へ指でなぞります。";
+                back="戻る";break;
+            case AUTO_REGION:
+                stage="ランプ位置の認識";instruction="ランプをすべて点灯してください。";
+                detail="光っている位置を自動で探します。全部を同時に点灯できない場合は、位置を1段ずつ指定できます。";
+                primary="位置を自動認識する";secondary="手動で囲む";back="戻る";break;
+            case REVIEW_REGION:
+                stage="ランプ位置の確認";instruction="ランプの位置は合っていますか？";
+                detail="番号と推定色付きの枠を表示しました。合っていれば次へ。違う枠をタップすると拡大・移動して修正できます。";
+                if(draftGuesses!=null){StringBuilder summary=new StringBuilder();for(int i=0;i<draftGuesses.length;i++){if(i>0)summary.append("  ");summary.append(i+1).append(' ').append(draftGuesses[i]==null?"不明":draftGuesses[i]);}detail=summary+"\n"+detail;}
+                primary="この位置で次へ";secondary="修正する段を選ぶ";tertiary="もう一度認識する";back="戻る";break;
             case REGION:
-                stage="2 / 4　"+(wizardLamp+1)+"灯目 / "+selected.lampCount()+"灯";
-                instruction="次に、"+(wizardLamp+1)+"段目の光る部分を囲んでください。";
-                detail="光るレンズの中央だけを指で囲みます。描くと次の段へ進みます。";
-                primary="この段を描き直す";back=wizardLamp==0?"設備枠へ戻る":"前の段へ戻る";break;
+                stage="ランプ位置";
+                instruction="上から "+(wizardLamp+1)+"段目を囲んでください。";
+                detail=selected.lampCount()+"段中 "+(wizardLamp+1)+"段目。＋で拡大。枠の内側を動かして、角を引くと位置を調整できます。";
+                if(!selected.lamps[wizardLamp].isEmpty()&&selected.area.contains(selected.lamps[wizardLamp]))primary=reviewingEdit?"この枠で確認へ":"この枠で次へ";
+                back="戻る";break;
             case COLOR:
-                stage="3 / 4　点灯色";instruction="次に、灯を点灯してください。";
-                detail="全て点灯したら、実際の色を確認して登録します。";
-                primary="点灯したので色を確認";secondary="個別に色・校正を設定";tertiary="あとでまとめて校正";back="前の段へ戻る";break;
             case ON:
-                stage="3 / 4　点灯見本";instruction="点灯した状態を登録しましょう。";detail="現在の点灯画像を基準として保存します。";
-                primary="全灯点灯・登録";secondary="1灯ずつ点灯を登録";tertiary="あとでまとめて校正";back="色の確認へ戻る";break;
+                stage="点灯の見本";
+                if(singleCalibration){int lamp=missingReference(selected,true);instruction=lamp<0?"点灯の登録が完了しました。":"上から "+(lamp+1)+"段目を点灯してください。";
+                    detail="光っている色を自動で読み取り、点灯した状態を覚えます。";primary=lamp<0?"次へ":"点灯しました";secondary="すべて点灯して登録";}
+                else{instruction="ランプをすべて点灯してください。";detail="点灯した色を自動で認識し、見本を登録します。全部を同時に点灯できない場合は1段ずつ登録できます。";
+                    primary="すべて点灯しました";secondary="1段ずつ登録する";}
+                tertiary="あとで登録する";back="戻る";break;
             case OFF:
-                stage="4 / 4　消灯見本";instruction="最後に、灯を消灯してください。";detail="現在の消灯画像を基準として保存します。";
-                primary="全灯消灯・登録";secondary="1灯ずつ消灯を登録";tertiary="あとでまとめて校正";back="点灯見本へ戻る";break;
+                stage="消灯の見本";
+                if(singleCalibration){int lamp=missingReference(selected,false);instruction=lamp<0?"消灯の登録が完了しました。":"上から "+(lamp+1)+"段目を消灯してください。";
+                    detail="消えた状態を覚えます。";primary=lamp<0?"完了":"消灯しました";secondary="すべて消灯して登録";}
+                else{instruction="最後に、ランプをすべて消灯してください。";detail="消えた状態を覚えると、点灯・消灯・点滅を区別できるようになります。";
+                    primary="すべて消灯しました";secondary="1段ずつ登録する";}
+                tertiary="あとで登録する";back="戻る";break;
             case DONE:
-                stage="設定結果";instruction=ready(selected)?"設備の設定ができました。":"設備の範囲が登録できました。";
-                detail=ready(selected)?"次の設備を登録するか、監視を始めましょう。":"監視の前に点灯と消灯の見本を登録してください。";
-                primary="次の設備を登録";secondary=ready(selected)?"監視する":"校正を続ける";tertiary="全設備をまとめて校正";back="設備設定へ戻る";break;
+                stage="設定完了";instruction=ready(selected)?selected.name+" の準備ができました！":"設備の範囲を登録しました。";
+                detail=ready(selected)?"監視を開始できます。別の設備があれば続けて登録しましょう。":"監視の前に、点灯と消灯の見本を登録してください。";
+                primary=ready(selected)?"監視を開始する":"設定を続ける";secondary="次の設備を登録";tertiary="設備一覧へ";back="戻る";break;
             default:
-                stage="設備設定";instruction=selected==null?"まず、設備を登録してください。":selected.name+" を設定できます。";
-                detail=selected==null?"設備名と灯数を入力して、案内に沿って進めましょう。":(ready(selected)?"設定済みです。":"設定の続きから始められます。");
-                primary=selected==null?"設備を登録":ready(selected)?"次の設備を登録":"設定を続ける";
-                secondary=selected==null?"":"全設備をまとめて校正";tertiary=selected==null?"":"設備の詳細・変更";break;
+                stage="設備";instruction=selected==null?"監視する設備を登録しましょう。":selected.name;
+                detail=selected==null?"画面と音声で順番に案内します。":(ready(selected)?"監視の準備ができています。":"まだ設定が途中です。続きから再開できます。");
+                primary=selected==null||ready(selected)?"設備を追加する":"設定を続ける";
+                secondary=selected==null?"":"設定を確認・変更";tertiary=selected==null?"":ready(selected)?"全設備の見本を追加":"別の設備を追加";break;
         }
-        wizardHeading.setText(stage);wizardInstruction.setText(instruction);wizardDetail.setText(detail);
-        machines.setVisibility(wizardStage==SETUP_HOME?View.VISIBLE:View.GONE);
+        int number=stepNumber(wizardStage);wizardHeading.setText(number==0?stage:number+" / "+TOTAL_STEPS+"  "+stage);
+        wizardProgress.setVisibility(number==0?View.GONE:View.VISIBLE);wizardProgress.setProgress(number);
+        wizardInstruction.setText(instruction);wizardDetail.setText(detail);
+        machines.setVisibility(wizardStage==SETUP_HOME&&!store.machines.isEmpty()?View.VISIBLE:View.GONE);
+        wizardName.setVisibility(wizardStage==NAME?View.VISIBLE:View.GONE);wizardCount.setVisibility(wizardStage==COUNT?View.VISIBLE:View.GONE);
         setWizardButton(wizardPrimary,primary);setWizardButton(wizardSecondary,secondary);setWizardButton(wizardTertiary,tertiary);setWizardButton(wizardBack,back);
-        if(wizardSecondary.getParent()!=wizardActions)((View)wizardSecondary.getParent()).setVisibility(secondary.isEmpty()&&tertiary.isEmpty()?View.GONE:View.VISIBLE);
+        boolean canManage=wizardStage==SETUP_HOME&&!store.machines.isEmpty();manageEquipmentButton.setVisibility(canManage?View.VISIBLE:View.GONE);
+        wizardActions.setVisibility(tertiary.isEmpty()&&!canManage?View.GONE:View.VISIBLE);
         voiceButton.setText(!voiceAvailable?"音声なし":voiceEnabled?"音声 ON":"音声 OFF");
         voiceRepeat.setEnabled(voiceEnabled&&voiceReady);
         voiceRepeat.setAlpha(voiceEnabled&&voiceReady?1f:.45f);
@@ -245,43 +380,111 @@ public class MainActivity extends Activity {
     private void setWizardButton(Button button,String label){button.setText(label);button.setVisibility(label.isEmpty()?View.GONE:View.VISIBLE);}
     private void wizardPrimaryAction(){
         switch(wizardStage){
-            case AREA:drawMode=-1;refresh();break;
-            case REGION:drawMode=wizardLamp;refresh();break;
-            case COLOR:wizardColorDialog();break;
-            case ON:bulkCalibration(true,false,()->setStage(OFF));break;
-            case OFF:bulkCalibration(false,false,()->setStage(DONE));break;
-            case DONE:configureMachine(null);break;
-            default:if(selected==null||ready(selected))configureMachine(null);else startWizard();
+            case FIX:if(latest==null){retryCamera();return;}setStage(NEW_AREA);break;
+            case NEW_AREA:if(!draftArea.isEmpty())setStage(NAME);break;
+            case NAME:
+                draftName=wizardName.getText().toString().trim();if(draftName.isEmpty()){wizardName.setError("設備の名前を入力してください");return;}
+                ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(wizardName.getWindowToken(),0);setStage(COUNT);break;
+            case COUNT:
+                draftCount=wizardCount.getCheckedRadioButtonId()-100;
+                if(draftCount<1||draftCount>5){toast("段数を選んでください");return;}
+                if(selected==null||selected.lampCount()!=draftCount){String[] defaults=Arrays.copyOf(new String[]{"赤","黄","緑","青","白"},draftCount);selected=new Store.Machine(defaults);draftGuesses=null;}
+                selected.name=draftName;selected.area.set(draftArea);wizardLamp=0;setStage(AUTO_REGION);break;
+            case AUTO_REGION:suggestLampPositions();break;
+            case REVIEW_REGION:singleCalibration=false;setStage(COLOR);break;
+            case REGION:if(reviewingEdit){reviewingEdit=false;resetZoom();setStage(REVIEW_REGION);}else afterDraw();break;
+            case COLOR:case ON:captureGuidedSample(true);break;
+            case OFF:captureGuidedSample(false);break;
+            case DONE:if(ready(selected))startMonitoring();else startWizard();break;
+            default:if(selected==null||ready(selected))startNewSetup();else startWizard();
         }
     }
     private void wizardSecondaryAction(){
         switch(wizardStage){
-            case COLOR:setStage(ON);individualWizardCalibration(true);break;
-            case ON:individualWizardCalibration(true);break;
-            case OFF:individualWizardCalibration(false);break;
-            case DONE:if(ready(selected))startMonitoring();else startWizard();break;
-            default:allCalibrationDialog();
+            case AUTO_REGION:reviewingEdit=false;wizardLamp=0;setStage(REGION);break;
+            case REVIEW_REGION:
+                String[] choices=new String[selected.lampCount()];for(int i=0;i<choices.length;i++)choices[i]=(i+1)+"段目"+(draftGuesses!=null&&draftGuesses[i]!=null?"  "+draftGuesses[i]:"");
+                new AlertDialog.Builder(this).setTitle("修正するランプを選ぶ").setItems(choices,(d,i)->editCandidate(i)).setNegativeButton("取消",null).show();break;
+            case COLOR:case ON:case OFF:singleCalibration=!singleCalibration;updateWizard(true);wizardScroll.scrollTo(0,0);break;
+            case DONE:if(creating)saveDraft();startNewSetup();break;
+            default:if(selected!=null)editEquipmentMenu();else startNewSetup();
         }
     }
     private void wizardTertiaryAction(){
-        if(wizardStage==COLOR||wizardStage==ON||wizardStage==OFF)setStage(DONE);
-        else if(wizardStage==DONE)allCalibrationDialog();
-        else editEquipmentMenu();
+        if(wizardStage==REVIEW_REGION){setStage(AUTO_REGION);return;}
+        if(wizardStage==COLOR||wizardStage==ON||wizardStage==OFF){
+            new AlertDialog.Builder(this).setTitle("途中まで保存しますか？").setMessage("点灯と消灯の見本がそろうまで、この設備の監視は開始できません。後から設定を続けられます。")
+                .setPositiveButton("保存する",(d,w)->{saveDraft();setStage(SETUP_HOME);}).setNegativeButton("続ける",null).show();
+        }else if(wizardStage==DONE){saveDraft();setStage(SETUP_HOME);}
+        else if(wizardStage==SETUP_HOME&&selected!=null&&!ready(selected))startNewSetup();else allCalibrationDialog();
     }
     private void wizardBackAction(){
         switch(wizardStage){
-            case REGION:if(wizardLamp>0){wizardLamp--;setStage(REGION);}else setStage(AREA);break;
+            case FIX:leaveSetup(()->openPage(0));break;
+            case NEW_AREA:setStage(FIX);break;
+            case NAME:draftName=wizardName.getText().toString();setStage(NEW_AREA);break;
+            case COUNT:setStage(NAME);break;
+            case AUTO_REGION:setStage(COUNT);break;
+            case REVIEW_REGION:setStage(AUTO_REGION);break;
+            case AREA:setStage(SETUP_HOME);break;
+            case REGION:if(reviewingEdit){reviewingEdit=false;resetZoom();setStage(REVIEW_REGION);}else if(wizardLamp>0){wizardLamp--;setStage(REGION);}else setStage(creating?AUTO_REGION:AREA);break;
             case COLOR:wizardLamp=selected.lampCount()-1;setStage(REGION);break;
-            case ON:setStage(COLOR);break;
-            case OFF:setStage(ON);break;
+            case ON:wizardLamp=selected.lampCount()-1;setStage(REGION);break;
+            case OFF:singleCalibration=false;setStage(COLOR);break;
             default:setStage(SETUP_HOME);
         }
     }
     private void afterDraw(){
-        if(page==1&&wizardStage==AREA){wizardLamp=0;setStage(REGION);}
-        else if(page==1&&wizardStage==REGION){if(wizardLamp+1<selected.lampCount()){wizardLamp++;setStage(REGION);}else setStage(COLOR);}
+        if(page==1&&wizardStage==NEW_AREA){setStage(NAME);}
+        else if(page==1&&wizardStage==AREA){wizardLamp=0;setStage(REGION);}
+        else if(page==1&&wizardStage==REGION){int next=SetupGuide.afterRegion(wizardLamp,selected.lampCount());if(next==REGION)wizardLamp++;else singleCalibration=false;setStage(next);}
         else{drawMode=-2;refresh();}
     }
+    private static float[] coordinates(RectF rect){return new float[]{rect.left,rect.top,rect.right,rect.bottom};}
+    private void changeZoom(float amount){
+        if(zoomScale<=1&&amount>0){RectF area=setupArea();if(area!=null&&!area.isEmpty()){zoomX=area.centerX();zoomY=area.centerY();}}
+        zoomScale=Math.max(1f,Math.min(4f,zoomScale+amount));
+        if(zoomScale==1f){zoomX=.5f;zoomY=.5f;panMode=false;}
+        applyZoom();refresh();
+    }
+    private void resetZoom(){zoomScale=1;zoomX=.5f;zoomY=.5f;panMode=false;applyZoom();}
+    private void applyZoom(){
+        if(preview==null||overlay==null)return;
+        float w=preview.getWidth(),h=preview.getHeight();
+        if(w<=0||h<=0)return;
+        float margin=(1-1/zoomScale)/2;zoomX=Math.max(.5f-margin,Math.min(.5f+margin,zoomX));zoomY=Math.max(.5f-margin,Math.min(.5f+margin,zoomY));
+        for(View view:new View[]{preview,overlay}){
+            view.setPivotX(w/2);view.setPivotY(h/2);view.setScaleX(zoomScale);view.setScaleY(zoomScale);
+            view.setTranslationX((.5f-zoomX)*w*zoomScale);view.setTranslationY((.5f-zoomY)*h*zoomScale);
+        }
+    }
+    private static final class PreviewPixels {
+        final int width,height;
+        final int[] pixels;
+        PreviewPixels(Bitmap bitmap){width=bitmap.getWidth();height=bitmap.getHeight();pixels=new int[width*height];bitmap.getPixels(pixels,0,width,0,0,width,height);bitmap.recycle();}
+    }
+    private PreviewPixels previewPixels(){
+        if(!preview.isAvailable()||preview.getWidth()==0||preview.getHeight()==0)return null;
+        int width=Math.min(480,preview.getWidth()),height=Math.max(1,width*preview.getHeight()/preview.getWidth());
+        try{Bitmap bitmap=preview.getBitmap(width,height);return bitmap==null?null:new PreviewPixels(bitmap);}catch(RuntimeException unavailable){return null;}
+    }
+    private void suggestLampPositions(){
+        if(latest==null||SystemClock.elapsedRealtime()-lastFrame>2000){retryCamera();return;}
+        PreviewPixels frame=previewPixels();
+        float[][] candidates=frame==null?null:LampLocator.locate(frame.pixels,frame.width,frame.height,coordinates(selected.area),selected.lampCount());
+        if(candidates==null){new AlertDialog.Builder(this).setTitle("ランプの位置を認識できませんでした")
+            .setMessage("信号灯がすべて点灯しているか、設備の枠に信号灯全体が入っているかを確認してください。")
+            .setPositiveButton("もう一度試す",null).setNegativeButton("1段ずつ囲む",(d,w)->{wizardLamp=0;setStage(REGION);}).show();return;}
+        draftGuesses=new String[candidates.length];
+        for(int i=0;i<candidates.length;i++){
+            float[] c=candidates[i];RectF rect=new RectF(c[0],c[1],c[2],c[3]);
+            if(!selected.lamps[i].equals(rect)){selected.lamps[i].set(rect);selected.on[i].clear();selected.off[i].clear();}
+            draftGuesses[i]=LampLocator.color(frame.pixels,frame.width,frame.height,c);
+            if(draftGuesses[i]!=null)selected.colors[i]=draftGuesses[i];
+        }
+        setStage(REVIEW_REGION);
+    }
+    private void editCandidate(int lamp){reviewingEdit=true;wizardLamp=lamp;zoomX=selected.lamps[lamp].centerX();zoomY=selected.lamps[lamp].centerY();zoomScale=Math.max(2,zoomScale);applyZoom();setStage(REGION);}
     private void allCalibrationDialog(){
         if(store.machines.isEmpty()){toast("先に設備と発光面を登録してください");return;}
         new AlertDialog.Builder(this).setTitle("全設備をまとめて校正")
@@ -292,7 +495,7 @@ public class MainActivity extends Activity {
     }
     private void editEquipmentMenu(){
         if(selected==null){toast("設備を選択してください");return;}
-        String[] options={"設備名・灯色を変更","設備範囲・発光面を設定し直す","発光面を個別に修正","点灯色を自動推定","点灯見本を追加","消灯見本を追加","個別の灯を校正","設備を削除"};
+        String[] options={"設備名・灯色を変更","設備範囲・発光面を設定し直す","発光面を個別に修正","点灯色を自動推定","点灯見本を追加","消灯見本を追加","個別の灯を校正","判定が違う場合：見本を登録し直す","設備を削除"};
         new AlertDialog.Builder(this).setTitle(selected.name).setItems(options,(d,i)->{
             switch(i){
                 case 0:configureMachine(selected);break;
@@ -302,11 +505,22 @@ public class MainActivity extends Activity {
                 case 4:bulkCalibration(true,false,null);break;
                 case 5:bulkCalibration(false,false,null);break;
                 case 6:calibration();break;
-                case 7:deleteSelectedMachine();break;
+                case 7:retrainMachine();break;
+                case 8:deleteSelectedMachine();break;
             }
         }).show();
     }
+    private void retrainMachine(){
+        Store.Machine target=selected;if(target==null)return;
+        new AlertDialog.Builder(this).setTitle("点灯・消灯の見本を登録し直しますか？")
+            .setMessage("設備名、ランプの位置、履歴、通知条件を保持し、画面に映る位置から点灯と消灯を新しく覚えます。監視を一時停止します。")
+            .setPositiveButton("見本を登録し直す",(d,w)->{
+                stopMonitoring();synchronized(store){target.previewSamples=true;for(int i=0;i<target.lampCount();i++){target.on[i].clear();target.off[i].clear();}store.save();}
+                singleCalibration=false;startWizard();
+            }).setNegativeButton("取消",null).show();
+    }
     private void initVoice(){
+        voiceEnabled=getPreferences(MODE_PRIVATE).getBoolean("voiceEnabled",true);
         voice=new android.speech.tts.TextToSpeech(this,result->handler.post(()->{
             if(voice==null)return;
             voiceAvailable=result==android.speech.tts.TextToSpeech.SUCCESS;
@@ -337,6 +551,7 @@ public class MainActivity extends Activity {
     private void toggleVoice(){
         if(!voiceAvailable){toast("日本語の読み上げ音声が利用できません。画面の案内をご覧ください");return;}
         voiceEnabled=!voiceEnabled;lastSpoken="";
+        getPreferences(MODE_PRIVATE).edit().putBoolean("voiceEnabled",voiceEnabled).apply();
         if(!voiceEnabled&&voiceReady)voice.stop();
         updateWizard(voiceEnabled);
     }
@@ -358,7 +573,6 @@ public class MainActivity extends Activity {
             }).setNegativeButton("取消",null).show();
     }
     private void configureMachine(Store.Machine existing){
-        stopMonitoring();
         LinearLayout fields=form();
         EditText name=field(fields,"設備名",existing==null?"":existing.name);
         name.setSingleLine();
@@ -405,12 +619,13 @@ public class MainActivity extends Activity {
         StringBuilder detail=new StringBuilder("点灯している発光面の色を推定します。消灯・判別困難な灯は現在の色を保持します。\n\n");
         boolean recognized=false;
         boolean editable;
+        PreviewPixels display=previewPixels();
         synchronized(store){
             editable=store.history(target.id,1).isEmpty()&&target.rules.isEmpty();
             byte[] frame=latest;
             for(int i=0;i<target.lampCount();i++){
-                float[] f=feature(frame,target.lamps[i]);
-                String guess=FrameFeatures.suggestColor(f);
+                float[] f=feature(target,frame,display,target.lamps[i]);
+                String guess=display==null?FrameFeatures.suggestColor(f):LampLocator.color(display.pixels,display.width,display.height,coordinates(target.lamps[i]));
                 if(f!=null&&Detector.classify(f,target.off[i],target.on[i])==Detector.OFF)guess=null;
                 suggestions[i]=guess;
                 recognized|=guess!=null;
@@ -438,7 +653,7 @@ public class MainActivity extends Activity {
     }
     private void draw(int mode){if(selected==null){toast("設備を追加してください");return;}stopMonitoring();drawMode=mode;refresh();}
     private void calibration(){if(selected==null||latest==null){toast("設備・カメラ画像が必要です");return;}String[] actions=new String[selected.lampCount()*2];for(int i=0;i<actions.length;i++)actions[i]=selected.lampLabel(i/2)+(i%2==0?" 消灯":" 点灯")+"見本";new AlertDialog.Builder(this).setTitle("現在の画像を登録（朝・昼・夜など随時追加）").setItems(actions,(d,n)->{
-        stopMonitoring();int i=n/2;float[] f=feature(latest,selected.lamps[i]);if(f==null){toast("先に灯の発光面を指定してください");return;}if(n%2==0)selected.off[i].add(f);else selected.on[i].add(f);store.save();refresh();toast("見本を保存しました");
+        stopMonitoring();int i=n/2;float[] f=feature(selected,latest,previewPixels(),selected.lamps[i]);if(f==null){toast("先に灯の発光面を指定してください");return;}if(n%2==0)selected.off[i].add(f);else selected.on[i].add(f);store.save();refresh();toast("見本を保存しました");
     }).show();}
     private static final class CalibrationSample {
         Store.Machine machine;int lamp;float[] values;
@@ -447,12 +662,12 @@ public class MainActivity extends Activity {
     private void bulkCalibration(boolean on,boolean all,Runnable after){
         if(latest==null){toast("カメラ画像を確認してください");return;}
         if(!all&&selected==null){toast("設備を選択してください");return;}
-        stopMonitoring();byte[] frame=latest;ArrayList<CalibrationSample> samples=new ArrayList<>();int skipped=0;
+        stopMonitoring();byte[] frame=latest;PreviewPixels display=previewPixels();ArrayList<CalibrationSample> samples=new ArrayList<>();int skipped=0;
         synchronized(store){
             for(Store.Machine m:store.machines){
                 if(!all&&m!=selected)continue;
                 for(int i=0;i<m.lampCount();i++){
-                    float[] f=feature(frame,m.lamps[i]);
+                    float[] f=feature(m,frame,display,m.lamps[i]);
                     if(f!=null)samples.add(new CalibrationSample(m,i,f));else skipped++;
                 }
             }
@@ -469,51 +684,92 @@ public class MainActivity extends Activity {
             refresh();toast(samples.size()+" 灯の見本を保存しました");
         }).setNegativeButton("取消",null).show();
     }
-    private void individualWizardCalibration(boolean on){
-        Store.Machine target=selected;
-        if(target==null||latest==null){toast("設備とカメラ画像を確認してください");return;}
-        String[] choices=new String[target.lampCount()];for(int i=0;i<choices.length;i++)choices[i]=target.lampLabel(i)+"　"+((on?target.on[i]:target.off[i]).isEmpty()?"未登録":"登録済み");
-        String type=on?"点灯":"消灯";
-        new AlertDialog.Builder(this).setTitle(type+"見本を登録する灯を選択").setItems(choices,(dialog,lamp)->{
-            float[] values=feature(latest,target.lamps[lamp]);if(values==null){toast("先に発光面を囲んでください");return;}
-            new AlertDialog.Builder(this).setTitle(target.lampLabel(lamp)+" の "+type+"確認").setMessage("今、この灯が確かに"+type+"している場合に登録してください。")
-                .setPositiveButton("登録する",(d,w)->{
-                    synchronized(store){(on?target.on[lamp]:target.off[lamp]).add(values);store.save();}
-                    if(missingReference(target,on)<0)setStage(on?OFF:DONE);
-                    else individualWizardCalibration(on);
-                }).setNegativeButton("取消",null).show();
-        }).setNegativeButton("閉じる",null).show();
+    private void manageEquipment(){
+        if(store.machines.isEmpty())return;
+        new AlertDialog.Builder(this).setTitle("登録済みの設備を管理")
+            .setItems(new String[]{"選択した設備を削除","登録済み設備をすべて削除"},(d,i)->{
+                if(i==0){deleteSelectedMachine();return;}
+                new AlertDialog.Builder(this).setTitle("全設備を削除しますか？")
+                    .setMessage(store.machines.size()+"台の設定・校正見本・通知ルール・変化履歴をすべて削除します。")
+                    .setPositiveButton("すべて削除する",(dd,w)->{
+                        stopMonitoring();for(Store.Machine machine:new ArrayList<>(store.machines))store.delete(machine);
+                        selected=null;drawMode=-2;populate();setStage(SETUP_HOME);openPage(0);
+                    }).setNegativeButton("取消",null).show();
+            }).setNegativeButton("閉じる",null).show();
     }
-    private void wizardColorDialog(){
-        Store.Machine target=selected;if(target==null||latest==null){toast("点灯画像を確認してください");return;}
-        boolean canChange=store.history(target.id,1).isEmpty()&&target.rules.isEmpty();
-        if(!canChange){setStage(ON);return;}
-        LinearLayout fields=form();TextView note=text("色を確認し、違っていたら色を選び直してください。",13,MUTED,false);fields.addView(note);
-        Spinner[] colors=new Spinner[target.lampCount()];byte[] frame=latest;
-        for(int i=0;i<colors.length;i++){
-            String guess=FrameFeatures.suggestColor(feature(frame,target.lamps[i]));
-            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);fields.addView(row);
-            TextView label=text((i+1)+"段目  "+(guess==null?"推定不明":"推定 "+guess),13,INK,true);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-            Spinner picker=new Spinner(this);picker.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,Detector.PALETTE));
-            picker.setSelection(Detector.colorIndex(guess==null?target.colors[i]:guess));colors[i]=picker;
-            row.addView(picker,new LinearLayout.LayoutParams(0,dp(40),1));
-        }
-        ScrollView scroll=new ScrollView(this);scroll.addView(fields);
-        new AlertDialog.Builder(this).setTitle("点灯色を確認").setView(scroll).setPositiveButton("色を決定",(d,w)->{
-            synchronized(store){
-                if(store.history(target.id,1).isEmpty()&&target.rules.isEmpty()){
-                    for(int i=0;i<colors.length;i++)target.colors[i]=(String)colors[i].getSelectedItem();
-                    store.save();
-                }
+    private void captureGuidedSample(boolean on){
+        Store.Machine target=selected;
+        if(target==null||latest==null||SystemClock.elapsedRealtime()-lastFrame>2000){retryCamera();return;}
+        int first=singleCalibration?missingReference(target,on):0;
+        if(first<0){singleCalibration=false;setStage(on?OFF:DONE);return;}
+        int end=singleCalibration?first+1:target.lampCount();
+        ArrayList<CalibrationSample> samples=new ArrayList<>();byte[] frame=latest;PreviewPixels display=previewPixels();
+        for(int lamp=first;lamp<end;lamp++){
+            float[] values=feature(target,frame,display,target.lamps[lamp]);
+            if(values==null||!target.area.contains(target.lamps[lamp])){wizardLamp=lamp;setStage(REGION);toast("先にこの段の光る部分を囲んでください");return;}
+            if(!Detector.distinctSample(values,on?target.off[lamp]:target.on[lamp])){
+                new AlertDialog.Builder(this).setTitle((lamp+1)+"段目の明るさが似ています")
+                    .setMessage("前に登録した"+(on?"消灯":"点灯")+"の見本とほとんど同じです。ランプの状態と枠を確認して、もう一度撮影してください。異なる状態を区別できる見本が必要です。")
+                    .setPositiveButton("確認する",null).show();return;
             }
-            setStage(ON);
-        }).setNegativeButton("取消",null).show();
+            samples.add(new CalibrationSample(target,lamp,values));
+        }
+        if(!on){
+            String scope=singleCalibration?"上から "+(first+1)+"段目":"すべてのランプ";
+            new AlertDialog.Builder(this).setTitle("消灯した状態を保存")
+                .setMessage(scope+"が消えていることを確認しましたか？")
+                .setPositiveButton("確認して保存",(d,w)->finishGuidedSample(target,samples,false,null))
+                .setNegativeButton("撮り直す",null).show();return;
+        }
+        boolean canChange=creating||(store.history(target.id,1).isEmpty()&&target.rules.isEmpty());
+        LinearLayout fields=form();fields.addView(text("点灯した画像から色を認識しました。色を確認して、違う場合は選び直してください。",15,INK,false));
+        Spinner[] pickers=new Spinner[samples.size()];
+        String[] options=new String[Detector.PALETTE.length+1];options[0]="色を選んでください";System.arraycopy(Detector.PALETTE,0,options,1,Detector.PALETTE.length);
+        for(int i=0;i<samples.size();i++){
+            CalibrationSample sample=samples.get(i);String guess=display==null?FrameFeatures.suggestColor(sample.values):LampLocator.color(display.pixels,display.width,display.height,coordinates(target.lamps[sample.lamp]));
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);fields.addView(row,new LinearLayout.LayoutParams(-1,dp(52)));
+            View swatch=new View(this);swatch.setBackground(buttonBackground(Color.parseColor(Detector.colorHex(guess==null?target.colors[sample.lamp]:guess))));
+            row.addView(swatch,new LinearLayout.LayoutParams(dp(22),dp(22)));
+            TextView label=text("  "+(sample.lamp+1)+"段目\n"+(guess==null?"認識できませんでした":"認識："+guess),13,INK,true);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+            Spinner picker=new Spinner(this);picker.setContentDescription((sample.lamp+1)+"段目の色");
+            picker.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));
+            picker.setSelection(canChange?(guess==null?0:Detector.colorIndex(guess)+1):Detector.colorIndex(target.colors[sample.lamp])+1);picker.setEnabled(canChange);
+            picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(AdapterView<?> p,View v,int pos,long id){swatch.setBackground(buttonBackground(pos==0?BG:Color.parseColor(Detector.colorHex(options[pos]))));}
+                public void onNothingSelected(AdapterView<?> p){}
+            });
+            pickers[i]=picker;row.addView(picker,new LinearLayout.LayoutParams(0,dp(48),1));
+        }
+        if(!canChange)fields.addView(text("履歴・通知があるため、登録済みの色名を使用します。",13,MUTED,false));
+        ScrollView scroll=new ScrollView(this);scroll.addView(fields);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("点灯色と見本を確認").setView(scroll)
+            .setPositiveButton("確認して保存",null).setNegativeButton("撮り直す",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String[] colors=new String[pickers.length];
+            for(int i=0;i<pickers.length;i++){
+                int index=pickers[i].getSelectedItemPosition();if(index<=0){toast((samples.get(i).lamp+1)+"段目の色を選んでください");return;}
+                colors[i]=options[index];
+            }
+            dialog.dismiss();finishGuidedSample(target,samples,true,canChange?colors:null);
+        }));dialog.show();
+    }
+    private void finishGuidedSample(Store.Machine target,List<CalibrationSample> samples,boolean on,String[] colors){
+        synchronized(store){
+            for(int i=0;i<samples.size();i++){
+                CalibrationSample sample=samples.get(i);
+                if(colors!=null)target.colors[sample.lamp]=colors[i];
+                (on?target.on[sample.lamp]:target.off[sample.lamp]).add(sample.values);
+            }
+            saveMachineChanges();
+        }
+        if(missingReference(target,on)<0){singleCalibration=false;setStage(on?OFF:DONE);}
+        else setStage(on?ON:OFF);
     }
     private void startMonitoring(){
-        if(camera==null){toast("カメラを確認してください");return;}
+        if(camera==null||latest==null){retryCamera();return;}
         synchronized(store){
-            boolean anyReady=false;for(Store.Machine m:store.machines)if(ready(m))anyReady=true;
-            if(!anyReady){openPage(1);toast("案内に沿って先に設備を設定してください");return;}
+            boolean anyReady=false;previewAnalysis=false;for(Store.Machine m:store.machines)if(ready(m)){anyReady=true;previewAnalysis|=m.previewSamples;}
+            if(!anyReady){openPage(1);startWizard();return;}
             for(Store.Machine m:store.machines)m.reset();
         }
         generation++;monitoring=true;store.heartbeat(System.currentTimeMillis());lastFrame=SystemClock.elapsedRealtime();drawMode=-2;
@@ -526,24 +782,39 @@ public class MainActivity extends Activity {
         synchronized(store){
             total=store.machines.size();
             StringBuilder cardKey=new StringBuilder();
-            for(Store.Machine m:store.machines){if(ready(m))readyCount++;cardKey.append(m.id).append(m.name).append(m.current).append(m.currentSince).append(ready(m));for(String color:m.colors)cardKey.append(color);}
+            for(Store.Machine m:store.machines){if(ready(m))readyCount++;cardKey.append(m.id).append(m.name).append(m.current).append(m.currentSince).append(ready(m)).append(Arrays.toString(m.latestLamps));for(String color:m.colors)cardKey.append(color);}
             cardKey.append(monitoring).append(selected==null?"":selected.id);
             if(!cardKey.toString().equals(lastCardKey)){lastCardKey=cardKey.toString();renderCards();}
         }
-        String stateText=monitoring?"● 監視中":"○ 停止";
-        status.setText(stateText+" "+readyCount+"/"+total);
-        String monitorTitle=monitoring?"監視停止":"監視開始";
+        status.setText(monitoring?"● 監視中\n"+readyCount+"台":"○ 監視停止");
+        String monitorTitle=monitoring?"監視を停止":"監視を開始";
         if(!monitorTitle.contentEquals(monitorButton.getText())){monitorButton.setText(monitorTitle);monitorButton.setBackground(buttonBackground(monitoring?0xffb94536:TEAL));}
-        if(drawMode!=-2&&selected!=null)guidance.setText(drawMode==-1?"設備全体を指で囲む":"「"+(drawMode+1)+"段目」の発光面だけを指で囲む");
-        else if(page==1)guidance.setText(wizardInstruction.getText());
+        monitorButton.setVisibility(readyCount>0?View.VISIBLE:View.GONE);
+        String registerLabel=total==0?"はじめての設定を開始":readyCount==0?"設定の続きを開く":"＋ 別の設備を追加する";
+        if(!registerLabel.contentEquals(registerButton.getText())){registerButton.setText(registerLabel);registerButton.setBackground(buttonBackground(readyCount==0?TEAL:BG));registerButton.setTextColor(readyCount==0?Color.WHITE:INK);}
+        boolean editPage=page==1&&(wizardStage==AREA||wizardStage==NEW_AREA||wizardStage==REGION||wizardStage==REVIEW_REGION);
+        zoomControls.setVisibility(editPage?View.VISIBLE:View.GONE);zoomOut.setEnabled(zoomScale>1);zoomIn.setEnabled(zoomScale<4);zoomPan.setEnabled(zoomScale>1);
+        zoomOut.setAlpha(zoomOut.isEnabled()?1f:.45f);zoomIn.setAlpha(zoomIn.isEnabled()?1f:.45f);zoomPan.setAlpha(zoomPan.isEnabled()?1f:.45f);
+        zoomPan.setText(panMode?"固定":"移動");
+        if(latest==null){guidance.setText("カメラ映像を待っています。必要ならカメラを許可してください。");}
+        else if(panMode)guidance.setText("指で映像を移動　「固定」で枠を調整");
+        else if(drawMode!=-2)guidance.setText(drawMode==-1?"信号灯全体を指で囲む  ↘":"上から "+(drawMode+1)+"段目の光る部分を指で囲む");
+        else if(page==1)guidance.setText("カメラ映像　画面右の案内に沿って進んでください");
         else if(monitoring)guidance.setText("監視中　カメラを動かさないでください");
-        else guidance.setText(total==0?"まず設備を登録しましょう。":"監視開始を押すと、現在の状態を記録します。");
-        monitorEmpty.setText(total==0?"まだ設備がありません。設備を登録すると、ここに灯の状態が表示されます。":"");
+        else guidance.setText(total==0?"映像内の設備を登録しましょう。":"監視の準備ができたら開始ボタンを押してください。");
+        monitorSummary.setText(total==0?"初回セットアップ":total+"台登録  •  "+readyCount+"台準備完了"+(readyCount<total?"  •  "+(total-readyCount)+"台設定途中":""));
+        monitorEmpty.setText(total==0?"監視したい信号灯を映しましょう。画面と音声で順番に案内します。":"");
         monitorEmpty.setVisibility(total==0?View.VISIBLE:View.GONE);
         String browserUrl=server==null?"Wi-Fi 接続待ち":server.address();
         if(!browserUrl.contentEquals(url.getText()))url.setText(browserUrl);
-        notificationChoose.setText(selected==null?"設備を選択":selected.name+"　変更");
-        notificationResult.setText((mailer.enabled?"自動送信 有効":"自動送信 無効")+"\n"+mailer.result);
+        notificationChoose.setText(selected==null||creating?"通知したい設備を選ぶ":selected.name+"　変更");
+        notificationRuleButton.setEnabled(total>0);
+        boolean connected=MailMessage.validAddress(mailer.account)&&!mailer.password.isEmpty();
+        notificationResult.setText((connected?"Gmail設定済み":"Gmail未設定")+"  •  "+(mailer.enabled?"自動送信 ON":"自動送信 OFF")+"\n"+mailer.result);
+        String autoLabel=mailer.enabled?"自動通知を停止する":"自動通知を有効にする";
+        if(!autoLabel.contentEquals(notificationAutoButton.getText())){
+            notificationAutoButton.setText(autoLabel);notificationAutoButton.setBackground(buttonBackground(mailer.enabled?0xffa7372a:TEAL));
+        }
         overlay.invalidate();
     }
     private void renderCards(){
@@ -553,16 +824,16 @@ public class MainActivity extends Activity {
             card.setBackground(buttonBackground(m==selected?0xffdcefeb:BG));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);machineCards.addView(card,lp);
             LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);card.addView(heading);
-            TextView name=text(m.name,15,INK,true);heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-            String detail=!ready(m)?"設定途中":!monitoring?"準備完了":m.current<0?"判定中":"監視中";
-            heading.addView(text(detail,10,MUTED,false));
+            TextView name=text((store.machines.indexOf(m)+1)+"  "+m.name,16,INK,true);heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            String detail=!ready(m)?"設定途中 ›":!monitoring?"準備完了 ›":m.current<0?"判定中 ›":"監視中 ›";
+            heading.addView(text(detail,11,!ready(m)?0xffa35e13:TEAL,true));
             LinearLayout chips=new LinearLayout(this);card.addView(chips,new LinearLayout.LayoutParams(-1,-2));
             for(int i=0;i<m.lampCount();i++){
-                int state=Detector.lamp(m.current,i,m.lampCount());
+                int state=m.latestLamps[i];
                 int color=Color.parseColor(Detector.colorHex(m.colors[i]));
                 String symbol=state==Detector.ON?"●":state==Detector.BLINK?"◉":state==Detector.OFF?"○":"—";
                 int chipFont=state==Detector.ON&&(.299*Color.red(color)+.587*Color.green(color)+.114*Color.blue(color)<125)?Color.WHITE:state==Detector.OFF||state<0?MUTED:INK;
-                TextView chip=text((i+1)+" "+m.colors[i]+"\n"+symbol+" "+(state<0?"待機":Detector.STATES[state]),11,chipFont,true);
+                TextView chip=text((i+1)+" "+m.colors[i]+"\n"+symbol+" "+(state<0?"待機":Detector.STATES[state]),12,chipFont,true);
                 chip.setGravity(Gravity.CENTER);chip.setPadding(0,dp(4),0,dp(3));
                 android.graphics.drawable.GradientDrawable bg=buttonBackground(state==Detector.OFF||state<0?0xfff7f9fa:state==Detector.ON?color:0xffe5f1f5);
                 bg.setStroke(dp(1),color==Color.WHITE?0xff8092a0:color);
@@ -570,8 +841,32 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.rightMargin=dp(2);chips.addView(chip,cp);
             }
             if(m.currentSince>0)card.addView(text(BrowserServer.date(m.currentSince),10,MUTED,false));
-            card.setOnClickListener(v->{selected=m;machines.setSelection(store.machines.indexOf(m));refresh();});
+            if(!ready(m))card.addView(text("タップして設定の続きへ",12,MUTED,false));
+            card.setContentDescription(m.name+"、"+detail+"、"+m.label(m.current)+"、詳細を開く");
+            card.setOnClickListener(v->showEquipment(m));
         }
+    }
+    private void showEquipment(Store.Machine machine){
+        selected=machine;wizardStage=SETUP_HOME;machines.setSelection(store.machines.indexOf(machine));refresh();
+        if(!ready(machine)){openPage(1);startWizard();return;}
+        new AlertDialog.Builder(this).setTitle(machine.name)
+            .setItems(new String[]{"設定を確認・変更する","通知を設定する","すべての設備の履歴を見る"},(d,i)->{
+                if(i==0){openPage(1);editEquipmentMenu();}else if(i==1){openPage(2);rules();}else showHistory();
+            }).setNegativeButton("閉じる",null).show();
+    }
+    private void showBrowserAccess(){
+        String address=server==null?"Wi-Fi 接続待ち":server.address();
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("PCで見る")
+            .setMessage("1. PCをスマホと同じWi-Fiに接続します。\n2. PCのブラウザーで次のURLを開きます。\n\n"+address)
+            .setNegativeButton("閉じる",null);
+        if(address.startsWith("http://"))dialog.setPositiveButton("URLをコピー",(d,w)->{
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(ClipData.newPlainText("シグナルタワー",address));toast("URLをコピーしました");
+        });dialog.show();
+    }
+    private void retryCamera(){
+        if(camera==null){openCamera();if(camera==null)toast("カメラの使用を許可してください。設定から許可できます。");}
+        else toast("カメラ映像を確認し、もう一度押してください。");
     }
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
     @Override protected void onResume(){super.onResume();foreground=true;if(preview.isAvailable())openCamera();if(page==1)updateWizard(true);handler.post(tick);}
@@ -589,32 +884,61 @@ public class MainActivity extends Activity {
             for(Camera.Size size:p.getSupportedPreviewSizes())if(best==null||Math.abs(size.width-960)+Math.abs(size.height-540)<Math.abs(best.width-960)+Math.abs(best.height-540))best=size;
             p.setPreviewSize(best.width,best.height);p.setPreviewFormat(ImageFormat.NV21);
             if(p.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO))p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);
-            camera.setParameters(p);frameWidth=best.width;frameHeight=best.height;fitPreview();camera.setPreviewTexture(preview.getSurfaceTexture());
-            camera.setPreviewCallback((data,c)->{long now=SystemClock.elapsedRealtime();if(now-lastFrame<90)return;latest=data;lastFrame=now;if(monitoring&&analyzing.compareAndSet(false,true)){int session=generation;analyzer.execute(()->{try{process(data,now,session);}finally{analyzing.set(false);}});}});camera.startPreview();
+            camera.setParameters(p);Camera.Size actual=camera.getParameters().getPreviewSize();frameWidth=actual.width;frameHeight=actual.height;fitPreview();camera.setPreviewTexture(preview.getSurfaceTexture());
+            camera.setPreviewCallback((data,c)->{long now=SystemClock.elapsedRealtime();if(now-lastFrame<90)return;latest=data;lastFrame=now;if(monitoring&&analyzing.compareAndSet(false,true)){int session=generation;PreviewPixels display=previewAnalysis?previewPixels():null;analyzer.execute(()->{try{process(data,display,now,session);}finally{analyzing.set(false);}});}});camera.startPreview();
         }catch(Exception e){closeCamera();toast("カメラを開始できません: "+e.getMessage());}
     }
-    private void fitPreview(){if(frameWidth==0||image.getWidth()==0)return;int w=(orientation%180==0?frameWidth:frameHeight),h=(orientation%180==0?frameHeight:frameWidth);float scale=Math.min((float)image.getWidth()/w,(float)image.getHeight()/h);int pw=(int)(w*scale),ph=(int)(h*scale);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(pw,ph,Gravity.CENTER);preview.setLayoutParams(lp);overlay.setLayoutParams(new FrameLayout.LayoutParams(pw,ph,Gravity.CENTER));}
+    private void fitPreview(){if(frameWidth==0||image.getWidth()==0)return;int w=(orientation%180==0?frameWidth:frameHeight),h=(orientation%180==0?frameHeight:frameWidth);float scale=Math.min((float)image.getWidth()/w,(float)image.getHeight()/h);int pw=(int)(w*scale),ph=(int)(h*scale);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(pw,ph,Gravity.CENTER);preview.setLayoutParams(lp);overlay.setLayoutParams(new FrameLayout.LayoutParams(pw,ph,Gravity.CENTER));image.post(this::applyZoom);}
     private void closeCamera(){latest=null;if(camera!=null){try{camera.setPreviewCallback(null);camera.stopPreview();}catch(Exception ignored){}camera.release();camera=null;}}
-    private float[] feature(byte[] data,RectF r){
+    private float[] feature(Store.Machine machine,byte[] data,PreviewPixels display,RectF r){
+        if(machine.previewSamples)return display==null?null:LampLocator.sample(display.pixels,display.width,display.height,coordinates(r));
         return FrameFeatures.sample(data,frameWidth,frameHeight,orientation,r.left,r.top,r.right,r.bottom);
     }
-    private void process(byte[] data,long now,int session){synchronized(store){if(!monitoring||session!=generation)return;if(now-lastHeartbeat>5000){lastHeartbeat=now;store.heartbeat(System.currentTimeMillis());}for(Store.Machine m:store.machines){int[] lamps=new int[m.lampCount()];for(int i=0;i<m.lampCount();i++){float[] f=feature(data,m.lamps[i]);lamps[i]=m.timers[i].update(f==null?-1:Detector.classify(f,m.off[i],m.on[i]),now);}int state=Detector.combine(lamps);if(state!=m.current){int old=m.current;m.current=state;m.currentSince=System.currentTimeMillis();store.record(m,state,m.currentSince);if(old>=0&&state>=0&&mailer.enabled){Store.Rule rule=m.rules.get(state);if(rule!=null)mailer.send(m.name,state,m.label(state),rule);}}}}}
-    private void showHistory(){android.webkit.WebView web=new android.webkit.WebView(this);web.loadDataWithBaseURL(null,BrowserServer.html(store,false),"text/html","utf-8",null);new AlertDialog.Builder(this).setTitle("設備別タイムライン・履歴").setView(web).setPositiveButton("閉じる",null).show();}
+    private void process(byte[] data,PreviewPixels display,long now,int session){
+        synchronized(store){
+            if(!monitoring||session!=generation)return;
+            if(now-lastHeartbeat>5000){lastHeartbeat=now;store.heartbeat(System.currentTimeMillis());}
+            for(Store.Machine m:store.machines){
+                if(!ready(m))continue;
+                int[] lamps=new int[m.lampCount()];
+                for(int i=0;i<m.lampCount();i++){float[] f=feature(m,data,display,m.lamps[i]);lamps[i]=m.timers[i].update(f==null?-1:Detector.classify(f,m.off[i],m.on[i]),now);}
+                System.arraycopy(lamps,0,m.latestLamps,0,lamps.length);
+                int state=Detector.combine(lamps);
+                if(state!=m.current){
+                    int old=m.current;m.current=state;m.currentSince=System.currentTimeMillis();store.record(m,state,m.currentSince);
+                    if(old>=0&&state>=0&&mailer.enabled){Store.Rule rule=m.rules.get(state);if(rule!=null)mailer.send(m.name,state,m.label(state),rule);}
+                }
+            }
+        }
+    }
+    private void showHistory(){
+        Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(BG);
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(10),dp(4),dp(10),dp(4));layout.addView(bar,new LinearLayout.LayoutParams(-1,dp(56)));
+        TextView heading=text("設備別の履歴",20,INK,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        Spinner range=new Spinner(this);range.setContentDescription("履歴の表示期間");range.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"15分","1時間","8時間","24時間","直近250件"}));bar.addView(range,new LinearLayout.LayoutParams(dp(122),dp(48)));
+        android.webkit.WebView web=new android.webkit.WebView(this);layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        String[] ranges={"15m","1h","8h","24h","all"};
+        Runnable load=()->{if(dialog.isShowing())web.loadDataWithBaseURL(null,BrowserServer.html(store,false,ranges[Math.max(0,range.getSelectedItemPosition())],null),"text/html","utf-8",null);};
+        range.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){load.run();}public void onNothingSelected(AdapterView<?> p){}});
+        bar.addView(action("更新",BG,INK,load),new LinearLayout.LayoutParams(dp(64),dp(48)));
+        bar.addView(action("閉じる",TEAL,Color.WHITE,dialog::dismiss),new LinearLayout.LayoutParams(dp(80),dp(48)));
+        dialog.setOnDismissListener(d->{layout.removeView(web);web.destroy();});dialog.setContentView(layout);dialog.show();load.run();
+    }
     private void rules(){
         if(selected==null){chooseNotificationMachine();return;}
         Store.Machine m=selected;LinearLayout fields=form();
-        TextView note=text("通知したいときの各段の状態を選んでください。",14,MUTED,false);fields.addView(note);
-        Spinner[] states=new Spinner[m.lampCount()];
+        TextView note=text("どんな状態になったら知らせますか？ すべての段の状態が一致したときに通知します。",16,INK,true);fields.addView(note);
+        RadioGroup[] states=new RadioGroup[m.lampCount()];
         for(int i=0;i<states.length;i++){
-            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);fields.addView(row);
-            TextView lamp=text(m.lampLabel(i),15,INK,true);row.addView(lamp,new LinearLayout.LayoutParams(0,-2,1));
-            Spinner chooser=new Spinner(this);chooser.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,Detector.STATES));
-            if(m.current>=0)chooser.setSelection(Detector.lamp(m.current,i,m.lampCount()));
-            states[i]=chooser;row.addView(chooser,new LinearLayout.LayoutParams(0,dp(42),1));
+            TextView lamp=text(m.lampLabel(i),15,INK,true);lamp.setPadding(0,dp(8),0,0);fields.addView(lamp);
+            RadioGroup chooser=new RadioGroup(this);chooser.setOrientation(RadioGroup.HORIZONTAL);chooser.setContentDescription(m.lampLabel(i)+"の通知条件");
+            for(int j=0;j<3;j++){RadioButton radio=new RadioButton(this);radio.setId(1000+i*10+j);radio.setText(Detector.STATES[j]);chooser.addView(radio,new RadioGroup.LayoutParams(0,dp(48),1));}
+            chooser.check(1000+i*10+(m.current>=0?Detector.lamp(m.current,i,m.lampCount()):0));states[i]=chooser;fields.addView(chooser);
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(fields);
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(m.name+" / 通知の条件").setView(scroll)
-            .setPositiveButton("文面へ進む",(d,w)->{int[] values=new int[states.length];for(int i=0;i<values.length;i++)values[i]=states[i].getSelectedItemPosition();editRule(m,Detector.combine(values));})
+            .setPositiveButton("宛先・文面へ",(d,w)->{int[] values=new int[states.length];for(int i=0;i<values.length;i++)values[i]=states[i].getCheckedRadioButtonId()-1000-i*10;editRule(m,Detector.combine(values));})
             .setNegativeButton("取消",null);
         if(!m.rules.isEmpty())dialog.setNeutralButton("登録済みの条件",(d,w)->{
             ArrayList<Integer> saved=new ArrayList<>(m.rules.keySet());Collections.sort(saved);
@@ -624,8 +948,12 @@ public class MainActivity extends Activity {
         dialog.show();
     }
     private void editRule(Store.Machine m,int state){
-        Store.Rule existing;synchronized(store){existing=m.rules.get(state);}if(existing==null)existing=new Store.Rule();
-        LinearLayout form=form();EditText to=field(form,"宛先（カンマ区切り）",existing.recipients),subject=field(form,"件名（{machine}、{state}）",existing.subject),body=field(form,"本文（{machine}、{state}）",existing.body);
+        Store.Rule existing;synchronized(store){existing=m.rules.get(state);}boolean saved=existing!=null;if(existing==null){existing=new Store.Rule();existing.subject="{machine} の状態が変わりました";existing.body="設備：{machine}\n状態：{state}";}
+        LinearLayout form=form();form.addView(text("この状態になったら、次の相手へメールを送ります。",16,INK,true));
+        EditText to=labeledField(form,"通知先メールアドレス","例：user@example.com",existing.recipients);
+        form.addView(text("複数の宛先はカンマか改行で区切ってください。",13,MUTED,false));
+        EditText subject=labeledField(form,"件名","設備の状態変化",existing.subject),body=labeledField(form,"本文","通知する内容",existing.body);
+        body.setMinLines(3);form.addView(text("{machine} は設備名、{state} はそのときの状態に置き換わります。",13,MUTED,false));
         addAction(form,action("テスト送信（1通）",0xfffce8e6,0xff983027,()->confirmTestMail(m,state,readRule(to,subject,body))));
         ScrollView editorScroll=new ScrollView(this);editorScroll.addView(form);
         AlertDialog editor=new AlertDialog.Builder(this).setTitle(m.label(state)).setView(editorScroll).setPositiveButton("保存",null)
@@ -633,12 +961,15 @@ public class MainActivity extends Activity {
         editor.setOnShowListener(dialog->{
             editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
                 Store.Rule rule=readRule(to,subject,body);
-                if(!rule.recipients.trim().isEmpty())try{MailMessage.create(m.name,state,m.label(state),rule.recipients,rule.subject,rule.body);}catch(IllegalArgumentException ex){to.setError("宛先・文面を確認してください");return;}
-                synchronized(store){if(rule.recipients.trim().isEmpty())m.rules.remove(state);else m.rules.put(state,rule);store.save();}editor.dismiss();
+                try{MailMessage.create(m.name,state,m.label(state),rule.recipients,rule.subject,rule.body);}catch(IllegalArgumentException ex){to.setError("宛先・文面を確認してください");return;}
+                synchronized(store){m.rules.put(state,rule);store.save();}editor.dismiss();refresh();toast("通知条件を保存しました");
             });
             editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view->new AlertDialog.Builder(this).setTitle("送信なし / プレビュー")
                 .setMessage(Mailer.preview(m.name,state,m.label(state),readRule(to,subject,body))).setPositiveButton("閉じる",null).show());
-        });editor.show();
+        });
+        if(saved)addAction(form,action("この通知条件を削除",BG,0xff983027,()->new AlertDialog.Builder(this).setTitle("通知条件を削除しますか？")
+            .setPositiveButton("削除する",(d,w)->{synchronized(store){m.rules.remove(state);store.save();}editor.dismiss();refresh();}).setNegativeButton("取消",null).show()));
+        editor.show();
     }
     private void confirmTestMail(Store.Machine machine,int state,Store.Rule rule){
         if(mailer.enabled){toast("Gmail 接続設定で自動送信を無効にしてください");return;}
@@ -656,11 +987,37 @@ public class MainActivity extends Activity {
     private Store.Rule readRule(EditText to,EditText subject,EditText body){Store.Rule rule=new Store.Rule();rule.recipients=to.getText().toString();rule.subject=subject.getText().toString();rule.body=body.getText().toString();return rule;}
     private LinearLayout form(){LinearLayout v=new LinearLayout(this);v.setOrientation(1);v.setPadding(dp(16),dp(8),dp(16),dp(8));return v;}
     private EditText field(LinearLayout v,String hint,String value){EditText e=new EditText(this);e.setHint(hint);e.setText(value);v.addView(e);return e;}
-    private void smtp(){LinearLayout v=form();EditText account=field(v,"Gmail アドレス",mailer.account);EditText pass=field(v,"アプリ パスワード","");pass.setInputType(129);CheckBox enabled=new CheckBox(this);enabled.setText("本番メール送信を有効にする（アプリ起動中のみ）");enabled.setChecked(mailer.enabled);v.addView(enabled);TextView log=new TextView(this);log.setText(mailer.result);v.addView(log);
-        new AlertDialog.Builder(this).setTitle("Gmail SMTP・初期無効").setView(v).setPositiveButton("保存",(d,w)->{mailer.enabled=false;String nextAccount=account.getText().toString().trim();if(!mailer.account.equals(nextAccount))mailer.password="";mailer.account=nextAccount;if(pass.length()>0)mailer.password=pass.getText().toString().replace(" ","");mailer.enabled=enabled.isChecked()&&MailMessage.validAddress(mailer.account)&&!mailer.password.isEmpty();toast(mailer.enabled?"メール送信が有効です":"メール送信は無効です");}).setNegativeButton("取消",null).show();
+    private EditText labeledField(LinearLayout parent,String label,String hint,String value){
+        TextView title=text(label,14,INK,true);title.setPadding(0,dp(8),0,0);parent.addView(title);EditText input=field(parent,hint,value);input.setContentDescription(label);return input;
+    }
+    private void smtp(){
+        LinearLayout v=form();v.addView(text("このアプリから通知メールを送るためのGmailを設定します。",15,INK,false));
+        EditText account=labeledField(v,"送信元のGmailアドレス","example@gmail.com",mailer.account);account.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);account.setSingleLine(true);
+        EditText pass=labeledField(v,"Googleのアプリパスワード",mailer.password.isEmpty()?"16文字のアプリパスワード":"保存済み（変更する場合だけ入力）","");pass.setInputType(129);pass.setSingleLine(true);
+        v.addView(text("通常のGoogleパスワードとは別の16文字の認証用パスワードです。Googleの2段階認証を有効にして作成します。",13,MUTED,false));
+        addAction(v,action("アプリパスワードの作り方",BG,INK,()->new AlertDialog.Builder(this).setTitle("Googleアプリパスワードの作り方")
+            .setMessage("1. Googleアカウントにログインする\n2. 2段階認証を有効にする\n3. myaccount.google.com/apppasswords を開く\n4. アプリ名『シグナルタワー』で作成し、16文字をこの画面に入力する\n\nアプリパスワードはアプリを終了すると再入力が必要です。")
+            .setPositiveButton("閉じる",null).show()));
+        ScrollView scroll=new ScrollView(this);scroll.addView(v);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("送信元の設定").setView(scroll).setPositiveButton("設定を保存",null).setNegativeButton("取消",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
+            String next=account.getText().toString().trim(),password=pass.getText().toString().replaceAll("\\s","");
+            if(!MailMessage.validAddress(next)){account.setError("Gmailアドレスを確認してください");return;}
+            if(password.isEmpty()&&next.equals(mailer.account))password=mailer.password;
+            if(password.isEmpty()){pass.setError("アプリパスワードを入力してください");return;}
+            mailer.enabled=false;mailer.account=next;mailer.password=password;dialog.dismiss();refresh();toast("Gmail設定を保存しました。次は通知条件を設定してください。");
+        }));dialog.show();
+    }
+    private void toggleAutoMail(){
+        if(mailer.enabled){mailer.enabled=false;refresh();return;}
+        if(!MailMessage.validAddress(mailer.account)||mailer.password.isEmpty()){toast("先に送信元Gmailを設定してください");smtp();return;}
+        boolean any=false;synchronized(store){for(Store.Machine m:store.machines)if(!m.rules.isEmpty()){any=true;break;}}
+        if(!any){toast("先に通知する設備・状態・宛先を設定してください");return;}
+        new AlertDialog.Builder(this).setTitle("自動通知を有効にしますか？").setMessage("設定した設備の状態が変化すると、登録した宛先に実際のメールが送られます。")
+            .setPositiveButton("有効にする",(d,w)->{mailer.enabled=true;refresh();}).setNegativeButton("取消",null).show();
     }
     class Overlay extends View {
-        Paint paint=new Paint(3);RectF moving;float startX,startY;
+        Paint paint=new Paint(3);RectF moving,editing;float startX,startY,rawX,rawY,panStartX,panStartY;int editEdges;
         Overlay(){super(MainActivity.this);}
         private RectF viewRect(RectF r){return new RectF(r.left*getWidth(),r.top*getHeight(),r.right*getWidth(),r.bottom*getHeight());}
         @Override protected void onDraw(Canvas canvas){
@@ -670,13 +1027,13 @@ public class MainActivity extends Activity {
                     Store.Machine machine=store.machines.get(index);
                     if(machine.area.isEmpty())continue;
                     RectF area=viewRect(machine.area);
-                    boolean focused=machine==selected&&page==1;
+                    boolean focused=machine==selected&&!creating;
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setColor(focused?0xff48dfc5:0xcce0e9ef);
                     paint.setStrokeWidth(dp(focused?2:1));
                     canvas.drawRoundRect(area,dp(3),dp(3),paint);
                     label(canvas,area,(index+1)+" "+machine.name,focused);
-                    if(!focused)continue;
+                    if(!focused||page!=1)continue;
                     for(int i=0;i<machine.lampCount();i++){
                         if(machine.lamps[i].isEmpty())continue;
                         RectF frame=viewRect(machine.lamps[i]);
@@ -687,8 +1044,36 @@ public class MainActivity extends Activity {
                     }
                 }
             }
+            if(creating&&!draftArea.isEmpty()){
+                RectF area=viewRect(draftArea);paint.setStyle(Paint.Style.STROKE);paint.setColor(0xff48dfc5);paint.setStrokeWidth(dp(2));
+                canvas.drawRoundRect(area,dp(3),dp(3),paint);label(canvas,area,draftName.isEmpty()?"新しい設備":draftName,true);
+                if(selected!=null){for(int i=0;i<selected.lampCount();i++){
+                    if(selected.lamps[i].isEmpty())continue;
+                    RectF lamp=viewRect(selected.lamps[i]);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));
+                    String guess=draftGuesses==null?null:draftGuesses[i];
+                    paint.setColor(Color.WHITE);paint.setStrokeWidth(dp(4)/zoomScale);canvas.drawRect(lamp,paint);
+                    paint.setColor(i==drawMode?0xffffc849:guess==null?0xff48dfc5:Color.parseColor(Detector.colorHex(guess)));paint.setStrokeWidth(dp(2)/zoomScale);
+                    canvas.drawRect(lamp,paint);lampFrameLabel(canvas,lamp,(i+1)+(draftGuesses==null?"":guess==null?" 不明":" "+guess),guess==null?0xff48dfc5:Color.parseColor(Detector.colorHex(guess)));
+                }}
+            }
+            RectF active=editingRect();
+            if(!panMode&&active!=null&&!active.isEmpty())handles(canvas,viewRect(moving==null?active:moving));
             if(moving!=null){paint.setStyle(Paint.Style.STROKE);paint.setColor(0xff48dfc5);paint.setStrokeWidth(dp(2));canvas.drawRect(viewRect(moving),paint);}
         }
+        private void handles(Canvas canvas,RectF rect){
+            paint.setStyle(Paint.Style.STROKE);paint.setColor(0xffffc849);paint.setStrokeWidth(dp(2)/zoomScale);canvas.drawRect(rect,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(0xffffc849);float radius=dp(5)/zoomScale;
+            for(float x:new float[]{rect.left,rect.right})for(float y:new float[]{rect.top,rect.bottom})canvas.drawCircle(x,y,radius,paint);
+        }
+        private void lampFrameLabel(Canvas canvas,RectF frame,String title,int color){
+            paint.setStyle(Paint.Style.FILL);paint.setTypeface(Typeface.DEFAULT_BOLD);paint.setTextSize(dp(11)/zoomScale);
+            float pad=dp(4)/zoomScale,height=dp(19)/zoomScale,width=paint.measureText(title)+pad*2;
+            float x=frame.right+pad;if(x+width>getWidth())x=frame.left-width-pad;x=Math.max(0,x);
+            float y=Math.max(0,Math.min(getHeight()-height,frame.centerY()-height/2));RectF badge=new RectF(x,y,x+width,y+height);
+            paint.setColor(0xe6102f3c);canvas.drawRoundRect(badge,pad,pad,paint);paint.setColor(color);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1)/zoomScale);canvas.drawRoundRect(badge,pad,pad,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);canvas.drawText(title,x+pad,y+height*.72f,paint);paint.setTypeface(Typeface.DEFAULT);
+        }
+        private RectF editingRect(){if(drawMode==-1)return setupArea();if(drawMode>=0&&selected!=null)return selected.lamps[drawMode];return null;}
         private void label(Canvas canvas,RectF area,String title,boolean focused){
             paint.setStyle(Paint.Style.FILL);paint.setTextSize(dp(10));paint.setTypeface(Typeface.DEFAULT_BOLD);
             float width=Math.min(dp(114),Math.max(dp(22),area.width()));
@@ -700,6 +1085,77 @@ public class MainActivity extends Activity {
             canvas.drawRoundRect(new RectF(x,y,x+width,y+dp(17)),dp(3),dp(3),paint);
             paint.setColor(Color.WHITE);canvas.drawText(visible,x+dp(4),y+dp(12),paint);paint.setTypeface(Typeface.DEFAULT);
         }
-        @Override public boolean onTouchEvent(android.view.MotionEvent e){if(drawMode==-2||selected==null){if(e.getAction()==MotionEvent.ACTION_UP){synchronized(store){float tx=e.getX()/getWidth(),ty=e.getY()/getHeight();for(int i=0;i<store.machines.size();i++)if(store.machines.get(i).area.contains(tx,ty)){machines.setSelection(i);break;}}}return true;}float x=Math.max(0,Math.min(1,e.getX()/getWidth())),y=Math.max(0,Math.min(1,e.getY()/getHeight()));if(e.getAction()==MotionEvent.ACTION_DOWN){startX=x;startY=y;return true;}if(e.getAction()==MotionEvent.ACTION_MOVE||e.getAction()==MotionEvent.ACTION_UP){moving=new RectF(Math.min(x,startX),Math.min(y,startY),Math.max(x,startX),Math.max(y,startY));if(e.getAction()==MotionEvent.ACTION_UP){if(moving.width()>.005&&moving.height()>.005){if(drawMode==-1)selected.area.set(moving);else if(selected.area.contains(moving)){selected.lamps[drawMode].set(moving);selected.off[drawMode].clear();selected.on[drawMode].clear();}else{toast("設備枠の内側を指定してください");moving=null;invalidate();return true;}store.save();afterDraw();}moving=null;}invalidate();return true;}return true;}
+        @Override public boolean onTouchEvent(android.view.MotionEvent e){
+            if(panMode&&zoomScale>1){
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:rawX=e.getRawX();rawY=e.getRawY();panStartX=zoomX;panStartY=zoomY;return true;
+                    case MotionEvent.ACTION_MOVE:case MotionEvent.ACTION_UP:
+                        zoomX=panStartX-(e.getRawX()-rawX)/(zoomScale*getWidth());zoomY=panStartY-(e.getRawY()-rawY)/(zoomScale*getHeight());applyZoom();return true;
+                    default:return true;
+                }
+            }
+            if(drawMode==-2){
+                if(creating&&wizardStage==REVIEW_REGION&&e.getAction()==MotionEvent.ACTION_UP){
+                    float x=e.getX()/getWidth(),y=e.getY()/getHeight();
+                    for(int lamp=0;lamp<selected.lampCount();lamp++)if(selected.lamps[lamp].contains(x,y)){editCandidate(lamp);break;}
+                }else if(!creating&&wizardStage==SETUP_HOME&&e.getAction()==MotionEvent.ACTION_UP){
+                    float tx=e.getX()/getWidth(),ty=e.getY()/getHeight();
+                    synchronized(store){for(int i=0;i<store.machines.size();i++)if(store.machines.get(i).area.contains(tx,ty)){selected=store.machines.get(i);machines.setSelection(i);break;}}
+                    if(page==1)updateWizard(true);refresh();performClick();
+                }
+                return true;
+            }
+            if(latest==null||setupArea()==null)return true;
+            float x=Math.max(0,Math.min(1,e.getX()/getWidth())),y=Math.max(0,Math.min(1,e.getY()/getHeight()));
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:
+                    startX=x;startY=y;editing=null;RectF active=editingRect();
+                    if(active!=null&&!active.isEmpty()){
+                        float toleranceX=Math.min(dp(14)/(zoomScale*getWidth()),active.width()*.25f),toleranceY=Math.min(dp(14)/(zoomScale*getHeight()),active.height()*.25f);
+                        RectF touch=new RectF(active);touch.inset(-toleranceX,-toleranceY);
+                        if(touch.contains(x,y)){
+                            editing=new RectF(active);editEdges=RegionEditor.MOVE;
+                            if(Math.abs(x-active.left)<toleranceX)editEdges|=RegionEditor.LEFT;else if(Math.abs(x-active.right)<toleranceX)editEdges|=RegionEditor.RIGHT;
+                            if(Math.abs(y-active.top)<toleranceY)editEdges|=RegionEditor.TOP;else if(Math.abs(y-active.bottom)<toleranceY)editEdges|=RegionEditor.BOTTOM;
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_MOVE:case MotionEvent.ACTION_UP:
+                    if(editing!=null){
+                        float[] bounds=drawMode==-1?new float[]{0,0,1,1}:coordinates(selected.area);
+                        float[] rect=RegionEditor.adjust(coordinates(editing),bounds,x-startX,y-startY,editEdges);moving=new RectF(rect[0],rect[1],rect[2],rect[3]);
+                    }else moving=new RectF(Math.min(x,startX),Math.min(y,startY),Math.max(x,startX),Math.max(y,startY));
+                    if(e.getActionMasked()==MotionEvent.ACTION_UP){
+                        RectF completed=moving;boolean adjusting=editing!=null;moving=null;editing=null;
+                        if(completed.width()>.005&&completed.height()>.005)acceptRegion(completed,adjusting);
+                        else toast("指をなぞって、四角い枠を描いてください");
+                        performClick();
+                    }
+                    invalidate();return true;
+                case MotionEvent.ACTION_CANCEL:moving=null;editing=null;invalidate();return true;
+                default:return true;
+            }
+        }
+        @Override public boolean performClick(){super.performClick();return true;}
+    }
+    private void acceptRegion(RectF completed,boolean adjusting){
+        if(drawMode==-1){
+            boolean existing=!setupArea().isEmpty();setupArea().set(completed);if(creating&&selected!=null)selected.area.set(completed);
+            saveMachineChanges();if(existing&&wizardStage==NEW_AREA){updateWizard(false);refresh();}else afterDraw();return;
+        }
+        if(selected==null||!selected.area.contains(completed)){toast("設備全体の枠の内側で、光る部分を囲んでください");return;}
+        Store.Machine target=selected;int lamp=drawMode;boolean existing=!target.lamps[lamp].isEmpty();
+        Runnable apply=()->{
+            if(!target.lamps[lamp].equals(completed)){
+                target.lamps[lamp].set(completed);target.off[lamp].clear();target.on[lamp].clear();saveMachineChanges();
+                if(creating&&draftGuesses!=null){PreviewPixels frame=previewPixels();String color=frame==null?null:LampLocator.color(frame.pixels,frame.width,frame.height,coordinates(completed));draftGuesses[lamp]=color;if(color!=null)target.colors[lamp]=color;}
+            }
+            if((existing||adjusting)&&wizardStage==REGION){updateWizard(false);refresh();}else afterDraw();
+        };
+        if(!creating&&!target.lamps[lamp].equals(completed)&&(!target.off[lamp].isEmpty()||!target.on[lamp].isEmpty())){
+            new AlertDialog.Builder(this).setTitle("このランプの位置を変更しますか？")
+                .setMessage("新しい位置で点灯・消灯の見本を登録し直す必要があります。")
+                .setPositiveButton("変更する",(d,w)->apply.run()).setNegativeButton("取消",null).show();
+        }else apply.run();
     }
 }

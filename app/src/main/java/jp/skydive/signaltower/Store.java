@@ -16,6 +16,8 @@ final class Store extends SQLiteOpenHelper {
         final RectF[] lamps;
         final ArrayList<float[]>[] off, on;
         final Detector.Temporal[] timers;
+        final int[] latestLamps;
+        boolean previewSamples=true;
         int current=-1;
         long currentSince;
         final Map<Integer,Rule> rules=new HashMap<>();
@@ -23,7 +25,7 @@ final class Store extends SQLiteOpenHelper {
         Machine(String[] colors){
             Detector.countStates(colors.length);this.colors=colors.clone();
             lamps=new RectF[colors.length];off=refs(colors.length);on=refs(colors.length);
-            timers=new Detector.Temporal[colors.length];
+            timers=new Detector.Temporal[colors.length];latestLamps=new int[colors.length];Arrays.fill(latestLamps,Detector.UNKNOWN);
             for(int i=0;i<colors.length;i++){lamps[i]=new RectF();timers[i]=new Detector.Temporal();}
         }
         @SuppressWarnings("unchecked") private static ArrayList<float[]>[] refs(int count){
@@ -34,7 +36,7 @@ final class Store extends SQLiteOpenHelper {
         int lampCount(){return colors.length;}
         String lampLabel(int index){return Detector.lampLabel(colors,index);}
         String label(int state){return Detector.label(state,colors);}
-        void reset(){for(Detector.Temporal timer:timers)timer.reset();current=-1;currentSince=0;}
+        void reset(){for(Detector.Temporal timer:timers)timer.reset();Arrays.fill(latestLamps,Detector.UNKNOWN);current=-1;currentSince=0;}
     }
     static final class Rule { String recipients="", subject="", body=""; }
     static final class Entry {String id; long time; int state; Entry(String i,long t,int s){id=i;time=t;state=s;}}
@@ -42,6 +44,7 @@ final class Store extends SQLiteOpenHelper {
     private final Context context;
     Store(Context c){super(c,"signals.db",null,1);context=c;load();}
     @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE history (id TEXT NOT NULL, time INTEGER NOT NULL,state INTEGER NOT NULL)");}
+    @Override public void onOpen(SQLiteDatabase db){super.onOpen(db);if(!db.isReadOnly())db.execSQL("CREATE INDEX IF NOT EXISTS history_machine_time ON history(id,time)");}
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){}
     synchronized void heartbeat(long time){context.getSharedPreferences("settings",0).edit().putLong("heartbeat",time).apply();}
     synchronized void recoverInterrupted(){
@@ -63,13 +66,25 @@ final class Store extends SQLiteOpenHelper {
         }
         return out;
     }
+    /** Selected dates plus the preceding state for an accurate left timeline boundary. */
+    synchronized ArrayList<Entry> historyBetween(String id,long start,long end){
+        ArrayList<Entry> out=new ArrayList<>();
+        String[] arguments={id,String.valueOf(start),String.valueOf(end)};
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,time,state FROM history WHERE id=? AND time>=? AND time<? ORDER BY time DESC,rowid DESC",arguments)){
+            while(c.moveToNext())out.add(new Entry(c.getString(0),c.getLong(1),c.getInt(2)));
+        }
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,time,state FROM history WHERE id=? AND time<? ORDER BY time DESC,rowid DESC LIMIT 1",new String[]{id,String.valueOf(start)})){
+            if(c.moveToFirst())out.add(new Entry(c.getString(0),c.getLong(1),c.getInt(2)));
+        }
+        return out;
+    }
     private static JSONArray rect(RectF r)throws JSONException{return new JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom);}
     private static RectF rect(JSONArray a)throws JSONException{return new RectF((float)a.getDouble(0),(float)a.getDouble(1),(float)a.getDouble(2),(float)a.getDouble(3));}
     synchronized void save(){
         try{
             JSONArray all=new JSONArray();
             for(Machine m:machines){
-                JSONObject o=new JSONObject().put("id",m.id).put("name",m.name).put("area",rect(m.area));
+                JSONObject o=new JSONObject().put("id",m.id).put("name",m.name).put("area",rect(m.area)).put("previewSamples",m.previewSamples);
                 JSONArray lamps=new JSONArray();
                 for(int i=0;i<m.lampCount();i++){
                     JSONArray a=new JSONArray(),b=new JSONArray();
@@ -90,7 +105,7 @@ final class Store extends SQLiteOpenHelper {
             for(int n=0;n<all.length();n++){
                 JSONObject o=all.getJSONObject(n); JSONArray lamps=o.getJSONArray("lamps");
                 String[] colors=new String[lamps.length()];for(int i=0;i<colors.length;i++)colors[i]=lamps.getJSONObject(i).optString("color",Detector.COLORS[i%3]);
-                Machine m=new Machine(colors);m.id=o.getString("id");m.name=o.getString("name");m.area=rect(o.getJSONArray("area"));
+                Machine m=new Machine(colors);m.id=o.getString("id");m.name=o.getString("name");m.area=rect(o.getJSONArray("area"));m.previewSamples=o.optBoolean("previewSamples",false);
                 for(int i=0;i<m.lampCount();i++){JSONObject l=lamps.getJSONObject(i);m.lamps[i]=rect(l.getJSONArray("rect"));loadRefs(l.getJSONArray("off"),m.off[i]);loadRefs(l.getJSONArray("on"),m.on[i]);}
                 JSONArray rules=o.optJSONArray("rules");
                 if(rules!=null)for(int i=0;i<rules.length();i++){JSONObject r=rules.getJSONObject(i);Rule v=new Rule();v.recipients=r.getString("to");v.subject=r.getString("subject");v.body=r.getString("body");m.rules.put(r.getInt("state"),v);}

@@ -24,6 +24,9 @@ public final class FrameFeatures {
         double r=clip((1.164*y+1.596*v)/255);
         double g=clip((1.164*y-.813*v-.392*u)/255);
         double b=clip((1.164*y+2.017*u)/255);
+        return suggestRgb(r,g,b);
+    }
+    static String suggestRgb(double r,double g,double b){
         double max=Math.max(r,Math.max(g,b)),min=Math.min(r,Math.min(g,b));
         if(max<.55)return null;
         double spread=max-min,saturation=spread/max;

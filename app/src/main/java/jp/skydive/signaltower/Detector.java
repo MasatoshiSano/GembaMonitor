@@ -43,6 +43,7 @@ public final class Detector {
         double a = distance(feature, off), b = distance(feature, on);
         return Math.abs(a-b) < 0.025 ? UNKNOWN : a < b ? OFF : ON;
     }
+    static boolean distinctSample(float[] feature,List<float[]> opposite){return opposite.isEmpty()||distance(feature,opposite)>=0.06;}
     private static double distance(float[] feature, List<float[]> refs) {
         double best = Double.POSITIVE_INFINITY;
         for (float[] ref : refs) {

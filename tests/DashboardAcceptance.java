@@ -50,7 +50,26 @@ public final class DashboardAcceptance {
         check(DashboardPage.render(machines,NOW,false,"15m").contains("id='history-A'"),"embedded history still rendered");
         check(!DashboardPage.render(machines,NOW,false,"15m").contains("<script>"),"native static history requires no JavaScript");
         check(DashboardPage.render(Collections.emptyList(),NOW,true,"15m").contains("登録設備がありません"),"empty state");
+        DashboardPage.Equipment partial=new DashboardPage.Equipment("partial","Partial",new String[]{"赤","黄"},-1,0,true,Collections.emptyList(),new int[]{2,-1});
+        String partialPage=DashboardPage.render(Collections.singletonList(partial),NOW,true,"15m");
+        check(partialPage.contains("<small>1段 赤</small><strong>点滅</strong>")&&partialPage.contains("<small>2段 黄</small><strong>判定待ち</strong>"),"confirmed lamp remains visible despite another unknown lamp");
         check("15m".equals(DashboardPage.normalizeRange("bad")),"invalid range fallback");
+        DashboardPage.DateWindow day=DashboardPage.DateWindow.parse("2026-12-25","2026-12-25");
+        check(day!=null&&day.end>day.start,"valid inclusive calendar date");
+        check(DashboardPage.DateWindow.parse("2026-02-30","2026-03-01")==null,"reject invalid calendar dates");
+        check(DashboardPage.DateWindow.parse("2026-12-26","2026-12-25")==null,"reject reversed dates");
+        check(DashboardPage.DateWindow.fromTarget("/?from=2026-12-25&to=2026-12-25")!=null,"HTTP calendar query accepted");
+        check(DashboardPage.DateWindow.fromTarget("/?from=2026-12-25&to=2026-12-25&other=x")==null,"unexpected query parameters rejected");
+        DashboardPage.Equipment dated=new DashboardPage.Equipment("dated","Date test",new String[]{"青"},1,day.end+MINUTE,true,
+            Arrays.asList(new DashboardPage.Change(day.end+MINUTE,1),new DashboardPage.Change(day.start+MINUTE,2),new DashboardPage.Change(day.start-MINUTE,0)));
+        String calendar=DashboardPage.render(Collections.singletonList(dated),day.end+2*MINUTE,true,"15m",day);
+        check(calendar.contains("type='date' name='from' required value='2026-12-25'")&&calendar.contains("type='date' name='to'"),"calendar input controls");
+        check(calendar.contains("data-query='from=2026-12-25&amp;to=2026-12-25'"),"filter is carried through refresh");
+        check(calendar.contains("1件（指定期間）")&&calendar.contains("<td>"+Detector.label(2,new String[]{"青"})+"</td>"),"only changes from selected dates shown");
+        check(calendar.contains("flex-grow:60000;"),"preceding state crosses the start boundary");
+        check(!calendar.contains("<td>"+DashboardPage.date(day.start-MINUTE)+"</td>"),"preceding state excluded from change table");
+        check(!calendar.contains("<td>"+DashboardPage.date(day.end+MINUTE)+"</td>"),"following day excluded from change table");
+        check(DashboardPage.render(Collections.singletonList(dated),day.start+2*MINUTE,true,"15m",day).contains("未記録"),"future portion of today stays unrecorded");
         if(args.length>0){
             DashboardPage.Equipment press=new DashboardPage.Equipment("press-1","プレス1号機",new String[]{"赤","黄","緑"},21,NOW-2*MINUTE,true,
                 Arrays.asList(new DashboardPage.Change(NOW-2*MINUTE,21),new DashboardPage.Change(NOW-7*MINUTE,9),new DashboardPage.Change(NOW-15*MINUTE,0)));
@@ -60,6 +79,6 @@ public final class DashboardAcceptance {
                 Arrays.asList(new DashboardPage.Change(NOW-3*MINUTE,177),new DashboardPage.Change(NOW-11*MINUTE,91),new DashboardPage.Change(NOW-15*MINUTE,0)));
             Files.write(Paths.get(args[0]),DashboardPage.render(Arrays.asList(press,line,packing),NOW,false,"15m").getBytes(StandardCharsets.UTF_8));
         }
-        System.out.println("PASS: dashboard equipment cards, 11 aligned timeline lanes, histories, range clipping, refresh preservation, empty and escaped content");
+        System.out.println("PASS: dashboard cards, 11 aligned timeline lanes, histories, calendar range, date boundaries, refresh preservation, empty and escaped content");
     }
 }
