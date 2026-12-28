@@ -19,11 +19,12 @@ public class MainActivity extends Activity {
     Overlay overlay;
     FrameLayout image;
     TextView status, guidance, monitorEmpty, monitorSummary, wizardHeading, wizardInstruction, wizardDetail, notificationTitle, notificationResult, url;
+    TextView ruleCount,notificationStatusBadge;
     Button monitorButton, homeNav, setupNav, notificationNav, wizardPrimary, wizardBack, wizardSecondary, wizardTertiary, voiceButton, voiceRepeat, notificationChoose;
-    Button registerButton, browserButton, notificationRuleButton, notificationAutoButton, manageEquipmentButton;
+    Button registerButton, browserButton, notificationRuleButton, notificationAutoButton, manageEquipmentButton, addressBookButton;
     Button zoomIn,zoomOut,zoomReset,zoomPan;
     LinearLayout zoomControls;
-    LinearLayout setupPanel, setupPage, monitorPanel, notificationPanel, machineCards, wizardActions;
+    LinearLayout setupPanel, setupPage, monitorPanel, notificationPanel, notificationPage, ruleList, machineCards, wizardActions;
     ProgressBar wizardProgress;
     EditText wizardName;
     RadioGroup wizardCount;
@@ -38,6 +39,7 @@ public class MainActivity extends Activity {
     float zoomScale=1f,zoomX=.5f,zoomY=.5f;
     boolean panMode;
     String lastCardKey="", lastSpoken="";
+    String lastRuleKey=null;
     android.speech.tts.TextToSpeech voice;
     boolean voiceReady, voiceAvailable=true, voiceEnabled=true;
     private int voiceSequence;
@@ -82,7 +84,8 @@ public class MainActivity extends Activity {
         status=text("カメラ準備中",12,0xffe2eff7,true);status.setGravity(Gravity.CENTER);
         header.addView(status,new LinearLayout.LayoutParams(0,-1,1.25f));
 
-        LinearLayout body=new LinearLayout(this);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+        FrameLayout bodyContainer=new FrameLayout(this);root.addView(bodyContainer,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout body=new LinearLayout(this);bodyContainer.addView(body,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout cameraColumn=new LinearLayout(this);cameraColumn.setOrientation(1);cameraColumn.setBackgroundColor(0xff14242e);
         body.addView(cameraColumn,new LinearLayout.LayoutParams(0,-1,1.45f));
         image=new FrameLayout(this);image.setBackgroundColor(Color.BLACK);cameraColumn.addView(image,new LinearLayout.LayoutParams(-1,0,1));
@@ -161,32 +164,57 @@ public class MainActivity extends Activity {
         wizardBack=action("戻る",BG,INK,this::wizardBackAction);footer.addView(wizardBack,new LinearLayout.LayoutParams(dp(74),dp(50)));
         wizardPrimary=action("",TEAL,Color.WHITE,this::wizardPrimaryAction);LinearLayout.LayoutParams nextLayout=new LinearLayout.LayoutParams(0,dp(50),1);nextLayout.leftMargin=dp(5);footer.addView(wizardPrimary,nextLayout);
 
-        notificationPanel=scrollPage(pages);
-        notificationTitle=text("メール通知",21,INK,true);notificationPanel.addView(notificationTitle);
-        notificationResult=text("",14,MUTED,false);notificationResult.setPadding(0,dp(4),0,dp(10));notificationPanel.addView(notificationResult);
-        section(notificationPanel,"1. 送信元のGmailを設定");
-        addAction(notificationPanel,action("Gmailを設定する",BG,INK,this::smtp));
-        section(notificationPanel,"2. 通知したい設備・状態を選ぶ");
-        notificationChoose=action("設備を選択",BG,INK,this::chooseNotificationMachine);addAction(notificationPanel,notificationChoose);
-        notificationRuleButton=action("通知する状態と宛先を設定",TEAL,Color.WHITE,this::rules);addAction(notificationPanel,notificationRuleButton);
-        section(notificationPanel,"3. 文面を確認してテスト");
-        notificationPanel.addView(text("設定した通知の文面画面からプレビュー、確認付きの1通送信ができます。",13,MUTED,false));
-        section(notificationPanel,"4. 自動通知を有効にする");
-        notificationAutoButton=action("自動通知を有効にする",TEAL,Color.WHITE,this::toggleAutoMail);addAction(notificationPanel,notificationAutoButton);
+        buildNotificationPage(bodyContainer);
 
         populate();
         openPage(0);
+    }
+    private void buildNotificationPage(FrameLayout parent){
+        // The camera stays attached behind this opaque page so monitoring can continue.
+        notificationPage=new LinearLayout(this);notificationPage.setOrientation(LinearLayout.VERTICAL);
+        notificationPage.setBackgroundColor(BG);notificationPage.setClickable(true);notificationPage.setPadding(dp(14),dp(8),dp(14),dp(8));
+        parent.addView(notificationPage,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);
+        notificationPage.addView(heading,new LinearLayout.LayoutParams(-1,dp(44)));
+        notificationTitle=text("通知設定",22,INK,true);heading.addView(notificationTitle,new LinearLayout.LayoutParams(0,-2,1));
+        notificationStatusBadge=text("自動送信 OFF",13,MUTED,true);notificationStatusBadge.setGravity(Gravity.CENTER);notificationStatusBadge.setPadding(dp(8),dp(5),dp(8),dp(5));
+        LinearLayout.LayoutParams badgeSize=new LinearLayout.LayoutParams(-2,-2);badgeSize.rightMargin=dp(12);heading.addView(notificationStatusBadge,badgeSize);
+        ruleCount=text("登録済み 0件",15,TEAL,true);heading.addView(ruleCount);
+
+        LinearLayout columns=new LinearLayout(this);notificationPage.addView(columns,new LinearLayout.LayoutParams(-1,0,1));
+        ScrollView settingsScroll=new ScrollView(this);settingsScroll.setFillViewport(true);settingsScroll.setBackground(buttonBackground(Color.WHITE));
+        columns.addView(settingsScroll,new LinearLayout.LayoutParams(0,-1,1));
+        notificationPanel=new LinearLayout(this);notificationPanel.setOrientation(LinearLayout.VERTICAL);notificationPanel.setPadding(dp(12),dp(10),dp(12),dp(10));settingsScroll.addView(notificationPanel);
+        notificationPanel.addView(text("新しい通知を設定",18,INK,true));
+        notificationPanel.addView(text("設備とランプの状態を選びます。",14,MUTED,false));
+        notificationChoose=action("設備を選択",BG,INK,this::chooseNotificationMachine);addAction(notificationPanel,notificationChoose);
+        notificationRuleButton=action("＋ 通知条件を追加",TEAL,Color.WHITE,this::rules);addAction(notificationPanel,notificationRuleButton);
+        addressBookButton=action("宛先一覧（0件）",BG,INK,this::manageRecipients);addAction(notificationPanel,addressBookButton);
+        section(notificationPanel,"送信設定");
+        addAction(notificationPanel,action("Gmailを設定する",BG,INK,this::smtp));
+        notificationAutoButton=action("自動通知を有効にする",TEAL,Color.WHITE,this::toggleAutoMail);addAction(notificationPanel,notificationAutoButton);
+        notificationResult=text("",13,MUTED,false);notificationResult.setPadding(0,0,0,dp(8));notificationPanel.addView(notificationResult);
+
+        LinearLayout listColumn=new LinearLayout(this);listColumn.setOrientation(LinearLayout.VERTICAL);listColumn.setPadding(dp(12),dp(9),dp(12),dp(9));listColumn.setBackground(buttonBackground(Color.WHITE));
+        LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-1,1.55f);right.leftMargin=dp(10);columns.addView(listColumn,right);
+        listColumn.addView(text("設定済みの通知",18,INK,true));
+        TextView listNote=text("信号灯の状態・宛先・件名",12,MUTED,false);listNote.setPadding(0,0,0,dp(4));listColumn.addView(listNote);
+        ScrollView listScroll=new ScrollView(this);listScroll.setFillViewport(true);listColumn.addView(listScroll,new LinearLayout.LayoutParams(-1,0,1));
+        ruleList=new LinearLayout(this);ruleList.setOrientation(LinearLayout.VERTICAL);listScroll.addView(ruleList);
     }
     private Button nav(LinearLayout bar,String label,Runnable run){
         Button item=action(label,0xff284653,Color.WHITE,run);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);
         lp.rightMargin=dp(3);bar.addView(item,lp);return item;
     }
-    private void chooseNotificationMachine(){
+    private void chooseNotificationMachine(){chooseNotificationMachine(false);}
+    private void chooseNotificationMachine(boolean openEditor){
         String[] names=new String[store.machines.size()];
         if(names.length==0){toast("最初に設備を登録してください");return;}
         for(int i=0;i<names.length;i++)names[i]=store.machines.get(i).name;
-        new AlertDialog.Builder(this).setTitle("通知する設備").setItems(names,(d,i)->{selected=store.machines.get(i);machines.setSelection(i);refresh();}).show();
+        new AlertDialog.Builder(this).setTitle("通知する設備").setItems(names,(d,i)->{
+            selected=store.machines.get(i);machines.setSelection(i);refresh();if(openEditor)rules();
+        }).show();
     }
     private TextView text(String title,int size,int color,boolean bold){
         TextView value=new TextView(this);value.setText(title);value.setTextSize(size);value.setTextColor(color);
@@ -244,7 +272,7 @@ public class MainActivity extends Activity {
         if(page!=1)resetZoom();
         ((View)monitorPanel.getParent()).setVisibility(page==0?View.VISIBLE:View.GONE);
         setupPage.setVisibility(page==1?View.VISIBLE:View.GONE);
-        ((View)notificationPanel.getParent()).setVisibility(page==2?View.VISIBLE:View.GONE);
+        notificationPage.setVisibility(page==2?View.VISIBLE:View.GONE);
         homeNav.setBackground(buttonBackground(page==0?TEAL:0xff284653));
         setupNav.setBackground(buttonBackground(page==1?TEAL:0xff284653));
         notificationNav.setBackground(buttonBackground(page==2?TEAL:0xff284653));
@@ -809,13 +837,55 @@ public class MainActivity extends Activity {
         if(!browserUrl.contentEquals(url.getText()))url.setText(browserUrl);
         notificationChoose.setText(selected==null||creating?"通知したい設備を選ぶ":selected.name+"　変更");
         notificationRuleButton.setEnabled(total>0);
+        addressBookButton.setText("宛先一覧（"+store.recipientDirectory.addresses().size()+"件）");
         boolean connected=MailMessage.validAddress(mailer.account)&&!mailer.password.isEmpty();
-        notificationResult.setText((connected?"Gmail設定済み":"Gmail未設定")+"  •  "+(mailer.enabled?"自動送信 ON":"自動送信 OFF")+"\n"+mailer.result);
+        String sendStatus=(connected?"Gmail設定済み":"Gmail未設定")+" ・ "+(mailer.enabled?"自動送信 ON":"自動送信 OFF");
+        if(!sendStatus.contentEquals(notificationStatusBadge.getText())){notificationStatusBadge.setText(sendStatus);notificationStatusBadge.setTextColor(mailer.enabled?TEAL:MUTED);notificationStatusBadge.setBackground(buttonBackground(mailer.enabled?0xffdcefeb:Color.WHITE));}
+        notificationResult.setText(mailer.result);
         String autoLabel=mailer.enabled?"自動通知を停止する":"自動通知を有効にする";
         if(!autoLabel.contentEquals(notificationAutoButton.getText())){
             notificationAutoButton.setText(autoLabel);notificationAutoButton.setBackground(buttonBackground(mailer.enabled?0xffa7372a:TEAL));
         }
+        if(page==2)refreshRuleList();
         overlay.invalidate();
+    }
+    private void refreshRuleList(){
+        synchronized(store){
+            StringBuilder signature=new StringBuilder();int count=0;
+            for(Store.Machine machine:store.machines){
+                signature.append(machine.id).append(machine.name).append(Arrays.toString(machine.colors));
+                ArrayList<Integer> states=new ArrayList<>(machine.rules.keySet());Collections.sort(states);
+                for(int state:states){Store.Rule rule=machine.rules.get(state);signature.append('|').append(state).append('|').append(rule.recipients).append('|').append(rule.subject).append('|').append(rule.body);count++;}
+            }
+            String key=signature.toString();if(key.equals(lastRuleKey))return;lastRuleKey=key;
+            ruleCount.setText("登録済み "+count+"件");ruleList.removeAllViews();
+            if(count==0){
+                LinearLayout empty=new LinearLayout(this);empty.setOrientation(1);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(16),dp(24),dp(16),dp(24));empty.setBackground(buttonBackground(BG));
+                TextView title=text("通知条件がまだありません",18,INK,true);title.setGravity(Gravity.CENTER);empty.addView(title);
+                TextView note=text(store.machines.isEmpty()?"まず監視する設備を登録しましょう。":"左の「通知条件を追加」から、知らせたい状態を設定してください。",14,MUTED,false);note.setGravity(Gravity.CENTER);note.setPadding(0,dp(6),0,0);empty.addView(note);
+                ruleList.addView(empty,new LinearLayout.LayoutParams(-1,-2));return;
+            }
+            for(Store.Machine machine:store.machines){
+                if(machine.rules.isEmpty())continue;
+                ArrayList<Integer> states=new ArrayList<>(machine.rules.keySet());Collections.sort(states);
+                for(int state:states)ruleList.addView(ruleCard(machine,state,machine.rules.get(state)));
+            }
+        }
+    }
+    private View ruleCard(Store.Machine machine,int state,Store.Rule rule){
+        LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(8),dp(6),dp(8),dp(6));card.setBackground(buttonBackground(BG));
+        LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(-1,-2);cardParams.bottomMargin=dp(6);card.setLayoutParams(cardParams);
+        SignalTowerView tower=new SignalTowerView(this,machine.colors,new NotificationCondition(machine.lampCount(),state).states());
+        card.addView(tower,new LinearLayout.LayoutParams(dp(64),dp(Math.max(72,machine.lampCount()*20+10))));
+        LinearLayout details=new LinearLayout(this);details.setOrientation(1);details.setPadding(dp(8),0,0,0);card.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+        details.addView(text(machine.name,15,TEAL,true));
+        details.addView(text(machine.label(state),14,INK,true));
+        String subject=rule.subject,recipients=rule.recipients;
+        try{MailMessage message=MailMessage.create(machine.name,state,machine.label(state),rule.recipients,rule.subject,rule.body);subject=message.subject;recipients=android.text.TextUtils.join("、",message.recipients);}catch(IllegalArgumentException ignored){}
+        TextView recipientText=text("宛先  "+(recipients.trim().isEmpty()?"未設定":recipients),12,MUTED,false);recipientText.setPadding(0,dp(4),0,0);recipientText.setMaxLines(2);recipientText.setEllipsize(android.text.TextUtils.TruncateAt.END);details.addView(recipientText);
+        TextView subjectText=text("件名  "+subject,12,MUTED,false);subjectText.setMaxLines(2);subjectText.setEllipsize(android.text.TextUtils.TruncateAt.END);details.addView(subjectText);
+        Button edit=action("編集",Color.WHITE,TEAL,()->editRule(machine,state));LinearLayout.LayoutParams editSize=new LinearLayout.LayoutParams(dp(64),dp(48));editSize.leftMargin=dp(8);card.addView(edit,editSize);
+        card.setOnClickListener(v->editRule(machine,state));return card;
     }
     private void renderCards(){
         machineCards.removeAllViews();
@@ -926,50 +996,155 @@ public class MainActivity extends Activity {
         dialog.setOnDismissListener(d->{layout.removeView(web);web.destroy();});dialog.setContentView(layout);dialog.show();load.run();
     }
     private void rules(){
-        if(selected==null){chooseNotificationMachine();return;}
-        Store.Machine m=selected;LinearLayout fields=form();
-        TextView note=text("どんな状態になったら知らせますか？ すべての段の状態が一致したときに通知します。",16,INK,true);fields.addView(note);
-        RadioGroup[] states=new RadioGroup[m.lampCount()];
-        for(int i=0;i<states.length;i++){
-            TextView lamp=text(m.lampLabel(i),15,INK,true);lamp.setPadding(0,dp(8),0,0);fields.addView(lamp);
-            RadioGroup chooser=new RadioGroup(this);chooser.setOrientation(RadioGroup.HORIZONTAL);chooser.setContentDescription(m.lampLabel(i)+"の通知条件");
-            for(int j=0;j<3;j++){RadioButton radio=new RadioButton(this);radio.setId(1000+i*10+j);radio.setText(Detector.STATES[j]);chooser.addView(radio,new RadioGroup.LayoutParams(0,dp(48),1));}
-            chooser.check(1000+i*10+(m.current>=0?Detector.lamp(m.current,i,m.lampCount()):0));states[i]=chooser;fields.addView(chooser);
+        if(selected==null||!store.machines.contains(selected)){chooseNotificationMachine(true);return;}
+        showConditionEditor(selected,-1,selected.current,null);
+    }
+    private void showConditionEditor(Store.Machine machine,int originalState,int initialState,Store.Rule draft){
+        NotificationCondition condition=new NotificationCondition(machine.lampCount(),initialState);
+        Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(BG);layout.setPadding(dp(14),dp(8),dp(14),dp(8));
+        TextView title=text(machine.name+"  /  通知する状態",21,INK,true);layout.addView(title);
+        TextView instruction=text("設定したすべてのランプの状態が一致したときにメールを送ります。",14,MUTED,false);instruction.setPadding(0,dp(4),0,dp(8));layout.addView(instruction);
+
+        LinearLayout body=new LinearLayout(this);layout.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout previewCard=new LinearLayout(this);previewCard.setOrientation(1);previewCard.setGravity(Gravity.CENTER);previewCard.setPadding(dp(10),dp(8),dp(10),dp(8));previewCard.setBackground(buttonBackground(Color.WHITE));
+        body.addView(previewCard,new LinearLayout.LayoutParams(0,-1,1));
+        previewCard.addView(text("この状態になったら送る",15,TEAL,true));
+        SignalTowerView tower=new SignalTowerView(this,machine.colors,condition.states());previewCard.addView(tower,new LinearLayout.LayoutParams(-1,0,1));
+        TextView summary=text(machine.label(condition.key()),13,INK,true);summary.setGravity(Gravity.CENTER);summary.setMaxLines(3);previewCard.addView(summary);
+
+        ScrollView choicesScroll=new ScrollView(this);choicesScroll.setFillViewport(true);choicesScroll.setBackground(buttonBackground(Color.WHITE));
+        LinearLayout.LayoutParams selectorSize=new LinearLayout.LayoutParams(0,-1,2.4f);selectorSize.leftMargin=dp(10);body.addView(choicesScroll,selectorSize);
+        LinearLayout choices=new LinearLayout(this);choices.setOrientation(1);choices.setPadding(dp(10),dp(8),dp(10),dp(8));choicesScroll.addView(choices);
+        for(int i=0;i<machine.lampCount();i++){
+            int lamp=i;String color=machine.colors[lamp];
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(4),0,dp(4));choices.addView(row,new LinearLayout.LayoutParams(-1,dp(60)));
+            TextView label=text(machine.lampLabel(lamp),15,INK,true);label.setGravity(Gravity.CENTER_VERTICAL);row.addView(label,new LinearLayout.LayoutParams(dp(84),-1));
+            Button[] buttons=new Button[3];
+            for(int j=0;j<buttons.length;j++){
+                int state=j;Button button=action("",BG,INK,()->{
+                    condition.select(lamp,state);updateConditionButtons(buttons,color,condition.state(lamp),machine.lampLabel(lamp));
+                    tower.setStates(condition.states());summary.setText(machine.label(condition.key()));
+                });buttons[j]=button;LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,dp(50),1);size.leftMargin=dp(4);row.addView(button,size);
+            }
+            updateConditionButtons(buttons,color,condition.state(lamp),machine.lampLabel(lamp));
         }
-        ScrollView scroll=new ScrollView(this);scroll.addView(fields);
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(m.name+" / 通知の条件").setView(scroll)
-            .setPositiveButton("宛先・文面へ",(d,w)->{int[] values=new int[states.length];for(int i=0;i<values.length;i++)values[i]=states[i].getCheckedRadioButtonId()-1000-i*10;editRule(m,Detector.combine(values));})
-            .setNegativeButton("取消",null);
-        if(!m.rules.isEmpty())dialog.setNeutralButton("登録済みの条件",(d,w)->{
-            ArrayList<Integer> saved=new ArrayList<>(m.rules.keySet());Collections.sort(saved);
-            String[] labels=new String[saved.size()];for(int i=0;i<labels.length;i++)labels[i]=m.label(saved.get(i));
-            new AlertDialog.Builder(this).setTitle("登録済みの通知条件").setItems(labels,(dd,index)->editRule(m,saved.get(index))).show();
-        });
-        dialog.show();
+        Runnable back=()->{dialog.dismiss();if(draft!=null)editRule(machine,initialState,originalState,draft);};
+        LinearLayout footer=new LinearLayout(this);footer.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);layout.addView(footer,new LinearLayout.LayoutParams(-1,dp(58)));
+        footer.addView(action(draft==null?"取消":"文面へ戻る",Color.WHITE,INK,back),new LinearLayout.LayoutParams(dp(112),dp(48)));
+        Button proceed=action("宛先・文面へ",TEAL,Color.WHITE,()->{
+            int key=condition.key();boolean available;
+            synchronized(store){available=NotificationCondition.canSave(machine.rules.keySet(),originalState,key);}
+            if(!available){
+                if(originalState<0&&draft==null){new AlertDialog.Builder(this).setTitle("この通知条件は設定済みです")
+                    .setMessage("既存の宛先と文面を編集できます。")
+                    .setPositiveButton("設定済み通知を編集",(d,w)->{dialog.dismiss();editRule(machine,key);}).setNegativeButton("別の状態を選ぶ",null).show();}
+                else toast("同じ状態の通知が登録されています。別の状態を選んでください。");
+                return;
+            }
+            dialog.dismiss();editRule(machine,key,originalState,draft);
+        });LinearLayout.LayoutParams proceedSize=new LinearLayout.LayoutParams(dp(184),dp(48));proceedSize.leftMargin=dp(8);footer.addView(proceed,proceedSize);
+        dialog.setOnCancelListener(d->{if(draft!=null)editRule(machine,initialState,originalState,draft);});dialog.setContentView(layout);dialog.show();
+    }
+    private void updateConditionButtons(Button[] buttons,String lampColor,int selectedState,String lampLabel){
+        int color=Color.parseColor(Detector.colorHex(lampColor));
+        String[] marks={"○","●","◉"};
+        for(int i=0;i<buttons.length;i++){
+            boolean active=i==selectedState;Button button=buttons[i];
+            int fill=active?(i==Detector.OFF?0xffe1e8ec:i==Detector.ON?color:0xffe0f1ee):0xfff3f6f7;
+            android.graphics.drawable.GradientDrawable background=buttonBackground(fill);
+            background.setStroke(dp(active?3:1),active?color==Color.WHITE?0xff708696:TEAL:0xffd7e2e7);
+            int font=active&&i==Detector.ON&&(.299*Color.red(color)+.587*Color.green(color)+.114*Color.blue(color)<135)?Color.WHITE:INK;
+            button.setTextColor(font);button.setText((active?"✓ ":"")+marks[i]+" "+Detector.STATES[i]);
+            button.setContentDescription(lampLabel+" "+Detector.STATES[i]+(active?" 選択中":""));button.setSelected(active);button.setBackground(background);
+        }
     }
     private void editRule(Store.Machine m,int state){
-        Store.Rule existing;synchronized(store){existing=m.rules.get(state);}boolean saved=existing!=null;if(existing==null){existing=new Store.Rule();existing.subject="{machine} の状態が変わりました";existing.body="設備：{machine}\n状態：{state}";}
-        LinearLayout form=form();form.addView(text("この状態になったら、次の相手へメールを送ります。",16,INK,true));
-        EditText to=labeledField(form,"通知先メールアドレス","例：user@example.com",existing.recipients);
+        int original;synchronized(store){original=m.rules.containsKey(state)?state:-1;}
+        editRule(m,state,original,null);
+    }
+    private void editRule(Store.Machine m,int state,int originalState,Store.Rule draft){
+        Store.Rule existing=draft;synchronized(store){if(existing==null&&originalState>=0)existing=m.rules.get(originalState);}
+        if(existing==null){existing=new Store.Rule();existing.subject="{machine} の状態が変わりました";existing.body="設備：{machine}\n状態：{state}";}
+        LinearLayout form=form();
+        LinearLayout overview=new LinearLayout(this);overview.setGravity(Gravity.CENTER_VERTICAL);overview.setPadding(dp(6),dp(6),dp(6),dp(6));overview.setBackground(buttonBackground(BG));form.addView(overview);
+        overview.addView(new SignalTowerView(this,m.colors,new NotificationCondition(m.lampCount(),state).states()),new LinearLayout.LayoutParams(dp(88),dp(Math.max(100,m.lampCount()*26+14))));
+        LinearLayout conditionDetails=new LinearLayout(this);conditionDetails.setOrientation(1);conditionDetails.setPadding(dp(8),0,0,0);overview.addView(conditionDetails,new LinearLayout.LayoutParams(0,-2,1));
+        conditionDetails.addView(text("この状態になったら送信",15,TEAL,true));conditionDetails.addView(text(m.label(state),15,INK,true));
+        section(form,"通知先メールアドレス");
+        LinearLayout recipientRow=new LinearLayout(this);recipientRow.setGravity(Gravity.CENTER_VERTICAL);form.addView(recipientRow);
+        EditText to=new EditText(this);to.setHint("例：user@example.com");to.setText(existing.recipients);to.setContentDescription("通知先メールアドレス");
+        recipientRow.addView(to,new LinearLayout.LayoutParams(0,-2,1));
+        Button selectRecipients=action("登録済みから選ぶ",BG,TEAL,()->pickRecipients(to));LinearLayout.LayoutParams pickSize=new LinearLayout.LayoutParams(dp(130),dp(48));pickSize.leftMargin=dp(6);recipientRow.addView(selectRecipients,pickSize);
         form.addView(text("複数の宛先はカンマか改行で区切ってください。",13,MUTED,false));
         EditText subject=labeledField(form,"件名","設備の状態変化",existing.subject),body=labeledField(form,"本文","通知する内容",existing.body);
         body.setMinLines(3);form.addView(text("{machine} は設備名、{state} はそのときの状態に置き換わります。",13,MUTED,false));
         addAction(form,action("テスト送信（1通）",0xfffce8e6,0xff983027,()->confirmTestMail(m,state,readRule(to,subject,body))));
         ScrollView editorScroll=new ScrollView(this);editorScroll.addView(form);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(m.label(state)).setView(editorScroll).setPositiveButton("保存",null)
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(m.name+" / 宛先とメール文面").setView(editorScroll).setPositiveButton("保存",null)
             .setNeutralButton("文面プレビュー",null).setNegativeButton("取消",null).create();
+        addAction(conditionDetails,action("通知条件を変更",Color.WHITE,TEAL,()->{
+            Store.Rule current=readRule(to,subject,body);editor.dismiss();showConditionEditor(m,originalState,state,current);
+        }));
         editor.setOnShowListener(dialog->{
             editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
                 Store.Rule rule=readRule(to,subject,body);
-                try{MailMessage.create(m.name,state,m.label(state),rule.recipients,rule.subject,rule.body);}catch(IllegalArgumentException ex){to.setError("宛先・文面を確認してください");return;}
-                synchronized(store){m.rules.put(state,rule);store.save();}editor.dismiss();refresh();toast("通知条件を保存しました");
+                MailMessage validated;try{validated=MailMessage.create(m.name,state,m.label(state),rule.recipients,rule.subject,rule.body);}catch(IllegalArgumentException ex){to.setError("宛先・文面を確認してください");return;}
+                synchronized(store){
+                    if(!NotificationCondition.canSave(m.rules.keySet(),originalState,state)){toast("同じ状態の通知が登録されています");return;}
+                    if(originalState>=0&&originalState!=state)m.rules.remove(originalState);
+                    m.rules.put(state,rule);store.recipientDirectory.addAll(validated.recipients);store.save();
+                }editor.dismiss();refresh();toast("通知条件を保存しました");
             });
             editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view->new AlertDialog.Builder(this).setTitle("送信なし / プレビュー")
                 .setMessage(Mailer.preview(m.name,state,m.label(state),readRule(to,subject,body))).setPositiveButton("閉じる",null).show());
         });
-        if(saved)addAction(form,action("この通知条件を削除",BG,0xff983027,()->new AlertDialog.Builder(this).setTitle("通知条件を削除しますか？")
-            .setPositiveButton("削除する",(d,w)->{synchronized(store){m.rules.remove(state);store.save();}editor.dismiss();refresh();}).setNegativeButton("取消",null).show()));
+        if(originalState>=0)addAction(form,action("この通知条件を削除",BG,0xff983027,()->new AlertDialog.Builder(this).setTitle("通知条件を削除しますか？")
+            .setMessage(m.name+"："+m.label(originalState))
+            .setPositiveButton("削除する",(d,w)->{synchronized(store){m.rules.remove(originalState);store.save();}editor.dismiss();refresh();}).setNegativeButton("取消",null).show()));
         editor.show();
+    }
+    private void pickRecipients(EditText input){
+        List<String> current;
+        try{current=MailMessage.recipientList(input.getText().toString());}catch(IllegalArgumentException ex){input.setError("入力中のアドレスを確認してください");return;}
+        List<String> options;synchronized(store){options=store.recipientDirectory.choices(current);}
+        if(options.isEmpty()){
+            new AlertDialog.Builder(this).setTitle("登録済みの宛先がありません")
+                .setMessage("アドレスを登録すると、次回から選択できるようになります。")
+                .setPositiveButton("アドレスを登録",(d,w)->registerRecipients(()->pickRecipients(input))).setNegativeButton("閉じる",null).show();return;
+        }
+        String[] addresses=options.toArray(new String[0]);boolean[] checked=new boolean[addresses.length];
+        for(int i=0;i<addresses.length;i++)checked[i]=current.contains(addresses[i]);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("通知先を選ぶ（複数選択可）")
+            .setMultiChoiceItems(addresses,checked,(d,i,value)->checked[i]=value)
+            .setPositiveButton("選択を反映",null).setNegativeButton("取消",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            ArrayList<String> chosen=new ArrayList<>();for(int i=0;i<addresses.length;i++)if(checked[i])chosen.add(addresses[i]);
+            if(chosen.size()>50){toast("1件の通知の宛先は50件までです");return;}
+            input.setText(android.text.TextUtils.join(", ",chosen));input.setError(null);dialog.dismiss();
+        }));dialog.show();
+    }
+    private void manageRecipients(){
+        List<String> addresses;synchronized(store){addresses=store.recipientDirectory.addresses();}
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("登録済みの宛先（"+addresses.size()+"件）")
+            .setPositiveButton("アドレス追加",(d,w)->registerRecipients(this::manageRecipients)).setNegativeButton("閉じる",null);
+        if(addresses.isEmpty())dialog.setMessage("通知設定で保存した宛先がここに登録されます。先にアドレスを追加することもできます。");
+        else dialog.setItems(addresses.toArray(new String[0]),(d,i)->new AlertDialog.Builder(this).setTitle("宛先一覧から削除しますか？")
+            .setMessage(addresses.get(i)+"\n\n既存の通知条件で使用中の宛先は、その通知条件の編集画面で変更できます。")
+            .setPositiveButton("削除する",(dd,w)->{synchronized(store){store.recipientDirectory.remove(addresses.get(i));store.save();}refresh();manageRecipients();})
+            .setNegativeButton("取消",(dd,w)->manageRecipients()).show());
+        dialog.show();
+    }
+    private void registerRecipients(Runnable after){
+        LinearLayout fields=form();EditText address=labeledField(fields,"登録するメールアドレス","例：user@example.com","");
+        fields.addView(text("複数の場合はカンマか改行で区切ってください。登録だけではメールは送信されません。",13,MUTED,false));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("宛先を追加").setView(fields).setPositiveButton("登録する",null).setNegativeButton("取消",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            List<String> addresses;
+            try{addresses=MailMessage.recipientList(address.getText().toString());if(addresses.isEmpty())throw new IllegalArgumentException("Empty address");}
+            catch(IllegalArgumentException ex){address.setError("メールアドレスを確認してください");return;}
+            synchronized(store){store.recipientDirectory.addAll(addresses);store.save();}dialog.dismiss();refresh();after.run();
+        }));dialog.show();
     }
     private void confirmTestMail(Store.Machine machine,int state,Store.Rule rule){
         if(mailer.enabled){toast("Gmail 接続設定で自動送信を無効にしてください");return;}
@@ -995,9 +1170,7 @@ public class MainActivity extends Activity {
         EditText account=labeledField(v,"送信元のGmailアドレス","example@gmail.com",mailer.account);account.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);account.setSingleLine(true);
         EditText pass=labeledField(v,"Googleのアプリパスワード",mailer.password.isEmpty()?"16文字のアプリパスワード":"保存済み（変更する場合だけ入力）","");pass.setInputType(129);pass.setSingleLine(true);
         v.addView(text("通常のGoogleパスワードとは別の16文字の認証用パスワードです。Googleの2段階認証を有効にして作成します。",13,MUTED,false));
-        addAction(v,action("アプリパスワードの作り方",BG,INK,()->new AlertDialog.Builder(this).setTitle("Googleアプリパスワードの作り方")
-            .setMessage("1. Googleアカウントにログインする\n2. 2段階認証を有効にする\n3. myaccount.google.com/apppasswords を開く\n4. アプリ名『シグナルタワー』で作成し、16文字をこの画面に入力する\n\nアプリパスワードはアプリを終了すると再入力が必要です。")
-            .setPositiveButton("閉じる",null).show()));
+        addAction(v,action("アプリパスワードの作り方・リンク",BG,INK,this::showAppPasswordHelp));
         ScrollView scroll=new ScrollView(this);scroll.addView(v);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("送信元の設定").setView(scroll).setPositiveButton("設定を保存",null).setNegativeButton("取消",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
@@ -1007,6 +1180,25 @@ public class MainActivity extends Activity {
             if(password.isEmpty()){pass.setError("アプリパスワードを入力してください");return;}
             mailer.enabled=false;mailer.account=next;mailer.password=password;dialog.dismiss();refresh();toast("Gmail設定を保存しました。次は通知条件を設定してください。");
         }));dialog.show();
+    }
+    private void showAppPasswordHelp(){
+        LinearLayout help=form();help.addView(text("1. Googleアカウントの2段階認証を有効にしてください。",15,INK,true));
+        addAction(help,action("Googleの2段階認証を開く ↗",BG,TEAL,()->openOfficialLink("https://myaccount.google.com/signinoptions/two-step-verification")));
+        help.addView(text("2. アプリパスワードを作成します。アプリ名は『シグナルタワー』を入力してください。",15,INK,true));
+        addAction(help,action("Googleでアプリパスワードを作成 ↗",TEAL,Color.WHITE,()->openOfficialLink("https://myaccount.google.com/apppasswords")));
+        help.addView(text("3. 発行された16文字をコピーし、シグナルタワーのGmail設定に戻って入力します。",15,INK,true));
+        help.addView(text("パスワードは他の人に共有せず、アプリに直接入力してください。アプリ終了後は再入力が必要です。",13,MUTED,false));
+        addAction(help,action("Google公式ヘルプを開く ↗",BG,TEAL,()->openOfficialLink("https://support.google.com/mail/answer/185833?hl=ja")));
+        ScrollView scroll=new ScrollView(this);scroll.addView(help);
+        new AlertDialog.Builder(this).setTitle("アプリパスワードの作り方").setView(scroll).setPositiveButton("Gmail設定に戻る",null).show();
+    }
+    private void openOfficialLink(String url){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)));}
+        catch(ActivityNotFoundException ex){
+            new AlertDialog.Builder(this).setTitle("ブラウザーで開くURL").setMessage(url)
+                .setPositiveButton("URLをコピー",(d,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Google",url)))
+                .setNegativeButton("閉じる",null).show();
+        }
     }
     private void toggleAutoMail(){
         if(mailer.enabled){mailer.enabled=false;refresh();return;}

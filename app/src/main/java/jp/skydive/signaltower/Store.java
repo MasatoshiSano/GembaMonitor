@@ -41,6 +41,7 @@ final class Store extends SQLiteOpenHelper {
     static final class Rule { String recipients="", subject="", body=""; }
     static final class Entry {String id; long time; int state; Entry(String i,long t,int s){id=i;time=t;state=s;}}
     final ArrayList<Machine> machines=new ArrayList<>();
+    final RecipientDirectory recipientDirectory=new RecipientDirectory();
     private final Context context;
     Store(Context c){super(c,"signals.db",null,1);context=c;load();}
     @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE history (id TEXT NOT NULL, time INTEGER NOT NULL,state INTEGER NOT NULL)");}
@@ -96,7 +97,8 @@ final class Store extends SQLiteOpenHelper {
                 for(Map.Entry<Integer,Rule> e:m.rules.entrySet()){Rule r=e.getValue();rules.put(new JSONObject().put("state",e.getKey()).put("to",r.recipients).put("subject",r.subject).put("body",r.body));}
                 all.put(o.put("lamps",lamps).put("rules",rules));
             }
-            context.getSharedPreferences("settings",0).edit().putString("machines",all.toString()).apply();
+            JSONArray recipients=new JSONArray();for(String address:recipientDirectory.addresses())recipients.put(address);
+            context.getSharedPreferences("settings",0).edit().putString("machines",all.toString()).putString("notificationRecipients",recipients.toString()).apply();
         }catch(JSONException e){throw new IllegalStateException(e);}
     }
     private void load(){
@@ -112,6 +114,15 @@ final class Store extends SQLiteOpenHelper {
                 machines.add(m);
             }
         }catch(JSONException e){android.util.Log.e("SignalTower","Settings parsing failed");}
+        android.content.SharedPreferences prefs=context.getSharedPreferences("settings",0);
+        if(prefs.contains("notificationRecipients")){
+            try{JSONArray entries=new JSONArray(prefs.getString("notificationRecipients","[]"));for(int i=0;i<entries.length();i++)recipientDirectory.learnLegacy(entries.getString(i));}
+            catch(JSONException e){android.util.Log.e("SignalTower","Recipient directory parsing failed");}
+        }else{
+            for(Machine machine:machines)for(Rule rule:machine.rules.values())recipientDirectory.learnLegacy(rule.recipients);
+            JSONArray recipients=new JSONArray();for(String address:recipientDirectory.addresses())recipients.put(address);
+            prefs.edit().putString("notificationRecipients",recipients.toString()).apply();
+        }
     }
     private static void loadRefs(JSONArray a,List<float[]> out)throws JSONException{
         for(int i=0;i<a.length();i++){JSONArray v=a.getJSONArray(i);out.add(new float[]{(float)v.getDouble(0),(float)v.getDouble(1),(float)v.getDouble(2)});}

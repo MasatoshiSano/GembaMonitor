@@ -51,15 +51,21 @@ Androidアプリに表示されたURL（例 `http://端末のIPアドレス:8080
 4. アプリ名として `シグナルタワー` と入力し、「作成」を押します。
 5. 発行されたアプリパスワードを、Androidアプリの「通知」→「Gmailを設定する」に送信元のGmailアドレスと一緒に入力し、保存します。
 
+AndroidのGmail設定内「アプリパスワードの作り方・リンク」から、Googleの2段階認証設定、アプリパスワード作成、公式ヘルプへ直接移動できます。
+
 認証情報はソースコード、GitHub、チャット、メール本文に記載しないでください。アプリパスワードはアプリ起動中だけ保持し、再起動時は再入力が必要です。アカウントの種類や管理設定によって作成できない場合があります。詳細は[Google公式ヘルプ](https://support.google.com/mail/answer/185833?hl=ja)を参照してください。
 
 ### 通知の設定とテスト送信
 
-1. 「通知」で送信元Gmailを登録し、対象設備と通知する各段の状態（消灯・点灯・点滅）を選択します。全段が指定された状態に一致した場合に通知します。
-2. 宛先・件名・本文を登録します。複数宛先はカンマ区切りで入力できます。
+1. 「通知」で対象設備を選び、「通知条件を追加」を押します。各段の消灯・点灯・点滅を選択すると、左側の信号灯の絵がその場で変化します。全段が指定された状態に一致した場合に通知します。点滅は縞模様でも示します。
+2. 宛先・件名・本文を登録します。複数宛先はカンマ区切りで直接入力するか、「登録済みから選ぶ」で複数選択できます。保存した宛先はアプリ内の宛先一覧に登録され、別の通知条件でも再利用できます。
 3. 件名と本文の `{machine}` は設備名、`{state}` は状態に展開されます。「文面プレビュー」で確認して保存します。
-4. 送信テストは自動送信を無効にしたまま、宛先を1件にして「テスト送信（1通）」を選択し、確認画面から送信します。
+4. 送信元Gmailを登録します。送信テストは自動送信を無効にしたまま、宛先を1件にして「テスト送信（1通）」を選択し、確認画面から送信します。
 5. 本番の自動通知を行う場合のみ、「自動通知を有効にする」を選び、確認画面で有効にします。
+
+「設定済みの通知」では、すべての設備の通知を設備ごとのカードで確認できます。カードには信号灯の条件、宛先、件名が表示されます。「編集する」からメール文面・宛先に加えて通知条件も変更でき、不要になった条件は確認付きで削除できます。同じ設備・状態の通知がすでに存在する場合は、登録済みの条件を編集します。
+
+「宛先一覧」では登録済みメールアドレスの確認・追加・削除ができます。宛先一覧から削除しても、そのアドレスを使用中の既存通知条件は保持されます。既存通知の宛先を変更する場合は各通知の編集画面を使ってください。
 
 ## 別のPCのCodexで開発を再開する
 
@@ -118,7 +124,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test-core.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1
 ```
 
-`test-core.ps1` の6種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
+`test-core.ps1` の8種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1 -Sdk "$env:ANDROID_HOME" -JavaHome "$env:JAVA_HOME"
@@ -159,9 +165,11 @@ javac -encoding UTF-8 --release 8 -d build/core-tests \
   app/src/main/java/jp/skydive/signaltower/SetupGuide.java \
   app/src/main/java/jp/skydive/signaltower/LampLocator.java \
   app/src/main/java/jp/skydive/signaltower/RegionEditor.java \
+  app/src/main/java/jp/skydive/signaltower/NotificationCondition.java \
+  app/src/main/java/jp/skydive/signaltower/RecipientDirectory.java \
   tests/DetectorAcceptance.java tests/ImageAcceptance.java \
-  tests/MailMessageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java
-for test in DetectorAcceptance ImageAcceptance jp.skydive.signaltower.MailMessageAcceptance jp.skydive.signaltower.DashboardAcceptance jp.skydive.signaltower.SetupGuideAcceptance jp.skydive.signaltower.LampLocatorAcceptance; do
+  tests/MailMessageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java tests/NotificationConditionAcceptance.java tests/RecipientDirectoryAcceptance.java
+for test in DetectorAcceptance ImageAcceptance jp.skydive.signaltower.MailMessageAcceptance jp.skydive.signaltower.DashboardAcceptance jp.skydive.signaltower.SetupGuideAcceptance jp.skydive.signaltower.LampLocatorAcceptance jp.skydive.signaltower.NotificationConditionAcceptance jp.skydive.signaltower.RecipientDirectoryAcceptance; do
   java -cp build/core-tests "$test" || exit 1
 done
 ```
@@ -178,6 +186,8 @@ APK生成はWindowsで行うか、利用するOSに合わせて `build-apk.ps1` 
 | ダッシュボード | 設備カード、共通時間軸、個別履歴、カレンダーの開始日・終了日と境界、期間切替、自動更新時の表示保持 |
 | 設定ガイド | 8段階の進捗、1〜5灯の案内順、途中設定の再開、監視開始の条件 |
 | ランプ位置と表示映像による判定 | 3照明・3設備11灯の位置推定・色確認、点灯・消灯・点滅、枠の移動・サイズ変更、同じ状態の見本の誤登録防止 |
+| 通知条件 | 1〜5灯の全363組み合わせと表示状態の一致、段別選択、登録済み条件の重複防止、条件変更 |
+| 宛先一覧 | 旧通知条件からの移行、複数選択と手動入力の併用、重複除外、既存条件からの独立した削除、入力検証 |
 
 画像試験はPNGをJDKで読み込み、アプリと共通のNV21画像処理と検出ロジックを使用します。実機で画像を撮影するテストには[テスト画像ビューア](tests/fixture-viewer.html)を開いて使います。生成した制御画像の詳細は[画像入力試験](tests/fixtures/README.md)を参照してください。
 
@@ -195,6 +205,8 @@ Javaソースは `app/src/main/java/jp/skydive/signaltower/` にあります。
 | `Store.java` | 設備設定、校正およびSQLite履歴 |
 | `BrowserServer.java` / `DashboardPage.java` | LANでのブラウザー閲覧とダッシュボード |
 | `Mailer.java` / `MailMessage.java` | SMTP、通知文面、送信制御 |
+| `NotificationCondition.java` / `SignalTowerView.java` | 視覚的な通知条件選択と保存済み条件の信号灯イラスト |
+| `RecipientDirectory.java` | 端末内の再利用可能なメール宛先一覧 |
 
 [要件・基本設計書](docs/requirements-design.md) · [構成図](docs/architecture.svg)
 

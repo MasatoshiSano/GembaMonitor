@@ -29,6 +29,16 @@ final class MailMessage {
 
     static MailMessage create(String machine, int state, String stateText, String recipients, String subject, String body) {
         if (state < 0 || state > 242 || stateText == null || stateText.isEmpty()) throw new IllegalArgumentException("Invalid notification state");
+        List<String> addresses=recipientList(recipients);
+        if (addresses.isEmpty() || addresses.size() > 50) throw new IllegalArgumentException("No recipients or too many recipients");
+        String finalSubject = subject.trim().isEmpty() ? machine + " " + stateText : expand(subject, machine, stateText);
+        finalSubject = finalSubject.replace('\r', ' ').replace('\n', ' ');
+        String finalBody = body.trim().isEmpty() ? machine + "\n" + stateText : expand(body, machine, stateText);
+        if (finalSubject.length() > 500 || finalBody.length() > 30000) throw new IllegalArgumentException("Message is too long");
+        return new MailMessage(addresses, finalSubject, finalBody);
+    }
+
+    static List<String> recipientList(String recipients) {
         LinkedHashSet<String> addresses = new LinkedHashSet<>();
         for (String value : recipients.split("[,;\\r\\n]+")) {
             String address = value.trim();
@@ -36,12 +46,7 @@ final class MailMessage {
             if (!validAddress(address)) throw new IllegalArgumentException("Invalid recipient");
             addresses.add(address);
         }
-        if (addresses.isEmpty() || addresses.size() > 50) throw new IllegalArgumentException("No recipients or too many recipients");
-        String finalSubject = subject.trim().isEmpty() ? machine + " " + stateText : expand(subject, machine, stateText);
-        finalSubject = finalSubject.replace('\r', ' ').replace('\n', ' ');
-        String finalBody = body.trim().isEmpty() ? machine + "\n" + stateText : expand(body, machine, stateText);
-        if (finalSubject.length() > 500 || finalBody.length() > 30000) throw new IllegalArgumentException("Message is too long");
-        return new MailMessage(new ArrayList<>(addresses), finalSubject, finalBody);
+        return new ArrayList<>(addresses);
     }
 
     private static String expand(String template, String machine, String state) {

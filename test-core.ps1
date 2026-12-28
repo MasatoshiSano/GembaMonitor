@@ -13,7 +13,9 @@ try {
         app/src/main/java/jp/skydive/signaltower/SetupGuide.java `
         app/src/main/java/jp/skydive/signaltower/LampLocator.java `
         app/src/main/java/jp/skydive/signaltower/RegionEditor.java `
-        tests/DetectorAcceptance.java tests/MailMessageAcceptance.java tests/ImageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java
+        app/src/main/java/jp/skydive/signaltower/NotificationCondition.java `
+        app/src/main/java/jp/skydive/signaltower/RecipientDirectory.java `
+        tests/DetectorAcceptance.java tests/MailMessageAcceptance.java tests/ImageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java tests/NotificationConditionAcceptance.java tests/RecipientDirectoryAcceptance.java
     if ($LASTEXITCODE -ne 0) { throw 'Core test compilation failed.' }
     & (Join-Path $jdk 'java.exe') -cp $testOutput DetectorAcceptance
     if ($LASTEXITCODE -ne 0) { throw 'Core tests failed.' }
@@ -27,6 +29,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Setup guide tests failed.' }
     & (Join-Path $jdk 'java.exe') -cp $testOutput jp.skydive.signaltower.LampLocatorAcceptance
     if ($LASTEXITCODE -ne 0) { throw 'Lamp location and preview tests failed.' }
+    & (Join-Path $jdk 'java.exe') -cp $testOutput jp.skydive.signaltower.NotificationConditionAcceptance
+    if ($LASTEXITCODE -ne 0) { throw 'Notification condition tests failed.' }
+    & (Join-Path $jdk 'java.exe') -cp $testOutput jp.skydive.signaltower.RecipientDirectoryAcceptance
+    if ($LASTEXITCODE -ne 0) { throw 'Recipient directory tests failed.' }
 } finally {
     Pop-Location
 }
