@@ -6,6 +6,11 @@ local.properties
 # Generated packages and private signing material.
 *.apk
 *.aab
+*.idsig
+*.aar
+*.tflite
+*.dex
+*.class
 *.keystore
 *.jks
 *.p12
@@ -19,5 +24,12 @@ local.properties
 *.sqlite
 *.sqlite3
 *.db
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+local-private/
 # Local device evidence and operational test record.
 docs/test-results.md

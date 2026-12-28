@@ -94,6 +94,8 @@ AndroidのGmail設定内「アプリパスワードの作り方・リンク」�
 
 ソースは [GitHub](https://github.com/MasatoshiSano/SignalTowerMonitor) の `main` ブランチで共有します。
 
+現在のアプリは **v0.5.1（versionCode 9）** です。信号灯と人数エリアのセット表示、縦型信号灯と人数マーク、共通タイムラインまで実装し、Pixel 10aでのUSB更新とPCの実機LAN表示を検証済みです。最新の試験状況や未実装機能は [HANDOFF.md](HANDOFF.md) を確認してください。
+
 | ファイル | 内容 |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Codexが参照する設計方針、作業・検証のルール |
@@ -108,11 +110,14 @@ Gitが利用できるPCで、開発用フォルダーに移動して実行しま
 git clone https://github.com/MasatoshiSano/SignalTowerMonitor.git
 Set-Location SignalTowerMonitor
 git status --short --branch
+git log -1 --oneline
 ```
 
 Codexで取得した `SignalTowerMonitor` フォルダーをプロジェクトとして開き、次のように依頼してください。
 
 > AGENTS.mdとHANDOFF.mdを読み、READMEの手順で開発環境を確認してください。自動試験を実行し、HANDOFF.mdの優先タスクから開発を継続してください。ダウンロード・インストールや実メールの送信は事前に確認してください。
+
+すでにクローン済みのPCでは、プロジェクトを開いたうえで `git status --short --branch` を確認し、未コミット変更がない場合に `git pull --ff-only` を実行します。Codexが開くフォルダーは `AGENTS.md` と `README.md` が存在するリポジトリ直下です。
 
 ### 2. 開発環境を準備する
 
@@ -125,7 +130,8 @@ Codexで取得した `SignalTowerMonitor` フォルダーをプロジェクト�
 - JDK 17
 - Android SDK Platform 36、Build Tools 36.0.0
 - USBインストール用 Android SDK Platform Tools（ADB）
-- 対象端末 Android 6.0（API 23）以上、背面カメラ
+- 対象端末 Android 6.0（API 23）以上、背面カメラ（Manifestの最低要件。実機検証はAndroid 10端末とPixel 10a）
+- 任意：PCブラウザー自動試験にはNode.js 22以上とMicrosoft Edge。制御画像の再生成にはPythonとPillow。
 
 既存のインストール先を `JAVA_HOME` と `ANDROID_HOME`（または `ANDROID_SDK_ROOT`）に設定します。以下はPowerShellの現在のセッション用の設定例です。実際のJDKとSDKのパスに置き換えてください。
 
@@ -135,12 +141,21 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 & "$env:JAVA_HOME\bin\java.exe" -version
 Test-Path "$env:ANDROID_HOME\platforms\android-36\android.jar"
 Test-Path "$env:ANDROID_HOME\build-tools\36.0.0\aapt2.exe"
+Test-Path "$env:ANDROID_HOME\build-tools\36.0.0\d8.bat"
+Test-Path "$env:ANDROID_HOME\build-tools\36.0.0\zipalign.exe"
+Test-Path "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat"
 Test-Path "$env:ANDROID_HOME\platform-tools\adb.exe"
 ```
 
 JDK 17が表示され、各 `Test-Path` が `True` になることを確認します。不足する場合は [Android SDK](https://developer.android.com/studio) やJDKの導入を検討してください。Codexによるダウンロード・インストールは利用者の事前承認が必要です。
 
-初回APKビルドには、承認後に人物検出の配布ファイル3点を取得します。ファイルのバージョンとSHA-256は `prepare-people-deps.ps1` で固定され、APKビルド時にも検証されます。既に取得済みの場合は再ダウンロード不要です。
+初回APKビルドには人物検出の配布ファイル3点が必要です。まず取得済みかをオフラインで確認します。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\prepare-people-deps.ps1
+```
+
+ファイルが不足している場合のみ、利用者の承認後に以下を実行します。ファイルのバージョンとSHA-256は `prepare-people-deps.ps1` で固定され、APKビルド時にも検証されます。既に取得済みの場合は再ダウンロード不要です。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\prepare-people-deps.ps1 -Download
@@ -156,6 +171,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1
 ```
 
 `test-core.ps1` の9種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
+
+純Java試験はJDK 17とリポジトリ内の画像だけで実行でき、Android SDK・人物検出モデルの取得前でも試せます。新しいPCではまず純Java試験で開発の基準を確立できます。任意のPCブラウザー自動試験は以下で実行できます。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\test-browser.ps1
+```
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1 -Sdk "$env:ANDROID_HOME" -JavaHome "$env:JAVA_HOME"
@@ -176,11 +197,24 @@ Android端末で開発者向けオプションとUSBデバッグを有効にし�
 
 複数端末が接続されている場合は、対象端末を `adb -s <端末シリアル>` で指定します。ホーム画面の信号灯と人物のアイコン「現場モニター」を開きます。
 
+インストール後はアプリの起動、登録済み設備・人数エリア、通知の自動送信が無効であることを確認します。PC閲覧用URLはアプリの「監視」→「PCで状態・履歴を見る」で確認できます。LANのIPアドレスは端末・ネットワークによって異なります。
+
 ### 5. 作業内容を同期する
 
 既に取得済みのPCでは、作業前に `git status --short --branch` で未同期の変更を確認します。作業ツリーがきれいな状態で `git pull --ff-only` を実行します。変更後は自動試験を実行し、HANDOFF.md の実装状況・履歴・次の作業を更新します。
 
 公開リポジトリへの書き込みには権限のあるGitHubアカウントが必要です。差分を確認して公開可能なファイルだけをステージし、コミットして `git push` します。Gmail認証情報、端末の個別設定、校正見本、履歴DB、署名鍵、APK、実機試験のログはGitHubへ同期しません。端末内の設定と履歴は、ソースをクローンしても別端末へコピーされません。
+
+手元だけで保持するスクリーンショット・試験資料・認証情報は `build/` または `local-private/` に置きます。APK、LiteRT配布ファイル、人物検出モデル、署名鍵の実体はGitHubに含めず、別PCでビルド時に取得・準備します。公開前に `git status --short --branch`、`git diff --check`、`git diff --cached --name-only`、`git diff --cached --check` で変更を確認してください。端末や利用者の具体的なIP、端末シリアル、アドレスがドキュメントに含まれていないことも確認します。
+
+### 別PCの初回完了チェック
+
+- [ ] GitHubの `main` と作業ディレクトリのコミットを確認
+- [ ] JDK 17で純Java試験9種類がPASS
+- [ ] Android SDKの必要ツール、固定された人物検出依存ファイル3点のハッシュ検証
+- [ ] ビルドとAPK署名検証成功（必要な場合）
+- [ ] 既存実機への更新が必要な場合は同一署名鍵・利用者の承認を確認
+- [ ] HANDOFF.mdの次のタスクを確認して開発開始
 
 ### macOS・Linuxでの開発
 
@@ -198,9 +232,11 @@ javac -encoding UTF-8 --release 8 -d build/core-tests \
   app/src/main/java/jp/skydive/signaltower/RegionEditor.java \
   app/src/main/java/jp/skydive/signaltower/NotificationCondition.java \
   app/src/main/java/jp/skydive/signaltower/RecipientDirectory.java \
+  app/src/main/java/jp/skydive/signaltower/PeopleCounter.java \
+  app/src/main/java/jp/skydive/signaltower/PeopleFrame.java \
   tests/DetectorAcceptance.java tests/ImageAcceptance.java \
-  tests/MailMessageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java tests/NotificationConditionAcceptance.java tests/RecipientDirectoryAcceptance.java
-for test in DetectorAcceptance ImageAcceptance jp.skydive.signaltower.MailMessageAcceptance jp.skydive.signaltower.DashboardAcceptance jp.skydive.signaltower.SetupGuideAcceptance jp.skydive.signaltower.LampLocatorAcceptance jp.skydive.signaltower.NotificationConditionAcceptance jp.skydive.signaltower.RecipientDirectoryAcceptance; do
+  tests/MailMessageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java tests/NotificationConditionAcceptance.java tests/RecipientDirectoryAcceptance.java tests/PeopleCounterAcceptance.java
+for test in DetectorAcceptance ImageAcceptance jp.skydive.signaltower.MailMessageAcceptance jp.skydive.signaltower.DashboardAcceptance jp.skydive.signaltower.SetupGuideAcceptance jp.skydive.signaltower.LampLocatorAcceptance jp.skydive.signaltower.NotificationConditionAcceptance jp.skydive.signaltower.RecipientDirectoryAcceptance jp.skydive.signaltower.PeopleCounterAcceptance; do
   java -cp build/core-tests "$test" || exit 1
 done
 ```
@@ -214,15 +250,16 @@ APK生成はWindowsで行うか、利用するOSに合わせて `build-apk.ps1` 
 | 検出ロジック | 1〜5灯の363通り、校正、点滅安定性、設備間の独立性 |
 | 画像入力 | 制御画像9枚、3設備11灯、3種類の照明、色推定、点滅、回転 |
 | メール | 複数宛先の検証、設備・状態の差し込み、オフライン文面作成 |
-| ダッシュボード | 設備カード、共通時間軸、個別履歴、カレンダーの開始日・終了日と境界、期間切替、自動更新時の表示保持 |
+| ダッシュボード | 縦型信号灯と人数のカード、設備と人数エリアのセット、共通時刻目盛り、人数の継続時間、個別履歴、カレンダーの境界、期間切替、表示保持 |
 | 設定ガイド | 8段階の進捗、1〜5灯の案内順、途中設定の再開、監視開始の条件 |
 | ランプ位置と表示映像による判定 | 3照明・3設備11灯の位置推定・色確認、点灯・消灯・点滅、枠の移動・サイズ変更、同じ状態の見本の誤登録防止 |
 | 通知条件 | 1〜5灯の全363組み合わせと表示状態の一致、段別選択、登録済み条件の重複防止、条件変更 |
 | 宛先一覧 | 旧通知条件からの移行、複数選択と手動入力の併用、重複除外、既存条件からの独立した削除、入力検証 |
+| 人数検出の集計・座標 | 複数エリア独立集計、足元基準、重複除外、0/1/2人の安定化、中断・再開、NV21回転と余白・切り出し座標 |
 
 画像試験はPNGをJDKで読み込み、アプリと共通のNV21画像処理と検出ロジックを使用します。実機で画像を撮影するテストには[テスト画像ビューア](tests/fixture-viewer.html)を開いて使います。生成した制御画像の詳細は[画像入力試験](tests/fixtures/README.md)を参照してください。
 
-PCブラウザーのカレンダー操作は、既存のNode.js（22以上）、Microsoft Edge、JDK 17があるWindows環境で `powershell -NoProfile -ExecutionPolicy Bypass -File .\test-browser.ps1` を実行して再現できます。合成3設備のデータを使うローカル試験で、撮影やメール送信は行いません。スクリーンショットは `build/browser-test/calendar-dashboard.png` に生成します。
+PCブラウザーのカレンダー操作は、既存のNode.js（22以上）、Microsoft Edge、JDK 17があるWindows環境で `powershell -NoProfile -ExecutionPolicy Bypass -File .\test-browser.ps1` を実行して再現できます。合成3設備・11灯・2人数エリアのローカル試験で、撮影やメール送信は行いません。スクリーンショットは `build/browser-test/group-current.png`、`calendar-dashboard.png`、`people-dashboard.png` に生成されます。
 
 ## ソース構成
 
@@ -238,6 +275,9 @@ Javaソースは `app/src/main/java/jp/skydive/signaltower/` にあります。
 | `Mailer.java` / `MailMessage.java` | SMTP、通知文面、送信制御 |
 | `NotificationCondition.java` / `SignalTowerView.java` | 視覚的な通知条件選択と保存済み条件の信号灯イラスト |
 | `RecipientDirectory.java` | 端末内の再利用可能なメール宛先一覧 |
+| `PeopleDetector.java` / `PeopleFrame.java` | 端末内人物モデル推論、NV21画像変換、プレビューとの座標整合 |
+| `PeopleCounter.java` | 人数エリア別集計、重複検出除外、時間的安定化・中断 |
+| `prepare-people-deps.ps1` | 固定バージョンの人物モデル・LiteRT依存確認と承認後の取得 |
 
 [要件・基本設計書](docs/requirements-design.md) · [構成図](docs/architecture.svg)
 
