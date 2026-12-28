@@ -42,12 +42,15 @@ final class DashboardPage {
     }
 
     static final class PeopleArea {
-        final String id,name;
+        final String id,name,machineId;
         final int current;
         final long currentSince;
         final List<Change> newestFirst;
         PeopleArea(String id,String name,int current,long currentSince,List<Change> newestFirst){
-            this.id=id;this.name=name;this.current=current;this.currentSince=currentSince;this.newestFirst=newestFirst;
+            this(id,name,current,currentSince,newestFirst,"");
+        }
+        PeopleArea(String id,String name,int current,long currentSince,List<Change> newestFirst,String machineId){
+            this.id=id;this.name=name;this.current=current;this.currentSince=currentSince;this.newestFirst=new ArrayList<>(newestFirst);this.machineId=machineId;
         }
     }
 
@@ -126,13 +129,17 @@ final class DashboardPage {
     }
 
     static String render(List<Equipment> equipment,List<PeopleArea> people,long now,boolean remote,String requestedRange,DateWindow dates) {
+        java.util.Map<String,List<PeopleArea>> linked=new java.util.LinkedHashMap<>();
+        for(Equipment machine:equipment)linked.put(machine.id,new ArrayList<>());
+        List<PeopleArea> unassigned=new ArrayList<>();
+        for(PeopleArea zone:people){List<PeopleArea> group=linked.get(zone.machineId);if(group==null)unassigned.add(zone);else group.add(zone);}
         String range = normalizeRange(requestedRange);
         long start = dates==null?startTime(equipment,people,now,range):dates.start;
         long end=dates==null?now:dates.end;
         String today=new SimpleDateFormat("yyyy-MM-dd",Locale.JAPAN).format(new Date(now));
         StringBuilder page = new StringBuilder(32768);
         page.append("<!doctype html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>現場モニター</title><style>")
-            .append(STYLE).append(".people-number{font-size:34px;font-weight:750;color:#116b83;font-variant-numeric:tabular-nums;line-height:1.15}.people-number small{font-size:15px;margin-left:4px}.people-bar .seg{display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;color:white;font-size:11px;font-weight:700}.people-bar{height:26px}.people-card .card-title{margin-bottom:6px}.people-zones{margin-bottom:24px}.people-periods td{font-variant-numeric:tabular-nums}.people-periods td:nth-child(2){white-space:nowrap}")
+            .append(STYLE).append(".people-number{font-size:31px;font-weight:750;color:#116b83;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}.people-number small{font-size:13px;margin-left:3px}.people-bar .seg{display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;color:white;font-size:11px;font-weight:700}.people-bar{height:23px}.people-card .card-title{margin-bottom:6px}.people-zones{margin-bottom:24px}.people-periods td{font-variant-numeric:tabular-nums}.people-periods td:nth-child(2){white-space:nowrap}"+VISUAL_STYLE)
             .append("</style></head><body data-query='").append(dates==null?"range="+range:"from="+dates.from+"&amp;to="+dates.to).append("'><header><div class='top'><div class='brand'><div class='brandmark' aria-hidden='true'><i></i><i></i><i></i></div><h1>現場モニター</h1></div><div class='connection'>");
         if (remote) page.append("<b id='connection'>接続中</b>");
         page.append("<span id='updated'>最終更新 ").append(date(now)).append("</span></div></div></header><main>");
@@ -157,19 +164,19 @@ final class DashboardPage {
             page.append("<div class='empty'><strong>登録設備がありません</strong><p>Androidアプリで設備を追加してください。</p></div>");
         } else {
             page.append("<div class='equipment-grid'>");
-            for (Equipment machine : equipment) currentCard(page, machine);
+            for (Equipment machine : equipment) currentCard(page, machine,linked.get(machine.id));
             page.append("</div>");
         }
-        if(!people.isEmpty()){
-            page.append("<div class='section-head'><h2>人数エリアの現在状態</h2><span class='summary'>登録 <strong>").append(people.size()).append("</strong> エリア</span></div><div class='equipment-grid people-zones'>");
-            for(PeopleArea zone:people)peopleCard(page,zone);
+        if(!unassigned.isEmpty()){
+            page.append("<div class='section-head'><h2>単独の人数エリア</h2><span class='summary'>登録 <strong>").append(unassigned.size()).append("</strong> エリア</span></div><div class='equipment-grid people-zones'>");
+            for(PeopleArea zone:unassigned)peopleCard(page,zone);
             page.append("</div>");
         }
         if(!equipment.isEmpty()||!people.isEmpty()){
             page.append("<div class='section-head'><div><h2>タイムライン・変化履歴</h2><p>").append(date(start)).append(" 〜 ").append(date(dates==null?end:end-1)).append("</p></div></div>")
                 .append("<div class='legend'><span><i class='swatch off'></i>消灯</span><span><i class='swatch on'></i>点灯</span><span><i class='swatch blink'></i>点滅</span><span><i class='swatch paused'></i>中断・判定待ち</span><span><i class='swatch none'></i>未記録</span></div><div class='timeline-stack'>");
-            for (Equipment machine : equipment) timeline(page, machine, start, end, Math.min(now,end),dates!=null);
-            for (PeopleArea zone : people) peopleTimeline(page,zone,start,end,Math.min(now,end));
+            for (Equipment machine : equipment) timeline(page, machine,linked.get(machine.id),start,end,Math.min(now,end),dates!=null);
+            for (PeopleArea zone : unassigned) peopleTimeline(page,zone,start,end,Math.min(now,end));
             page.append("</div>");
         }
         page.append("</div></main>");
@@ -189,27 +196,34 @@ final class DashboardPage {
         return start == now ? now - 15 * MINUTE : Math.min(start, now - MINUTE);
     }
 
-    private static void currentCard(StringBuilder page, Equipment machine) {
-        page.append("<section class='card'><div class='card-title'><h3>").append(safe(machine.name)).append("</h3><span class='badge")
+    private static final String VISUAL_STYLE=
+        ".equipment-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));align-items:start}.timeline{scroll-margin-top:82px}.timeline-link{display:inline-block;margin-top:9px;font-size:13px;font-weight:700;color:#076b62;text-decoration:none}.timeline-link:hover{text-decoration:underline}"+
+        ".group-body{display:grid;gap:16px;align-items:start}.group-body.paired{grid-template-columns:minmax(138px,1fr) minmax(145px,1fr)}"+
+        ".tower-stack{display:grid;gap:0}.tower-row{display:grid;grid-template-columns:57px minmax(0,1fr);align-items:center;column-gap:9px;min-height:40px}.tower-case{height:40px;background:#203a48;display:grid;place-items:center;padding:4px 5px;border-left:2px solid #152a35;border-right:2px solid #152a35}.tower-row:first-child .tower-case{border-radius:9px 9px 0 0;border-top:2px solid #152a35}.tower-row:last-child .tower-case{border-radius:0 0 9px 9px;border-bottom:2px solid #152a35}.tower-row:only-child .tower-case{border-radius:9px}.tower-lens{width:100%;height:29px;border-radius:7px;display:block;border:2px solid var(--lamp);background:#344c58}.tower-lens.on{background:var(--lamp);box-shadow:inset 0 0 0 2px #ffffff55,0 0 7px var(--lamp)}.tower-lens.blink{background:repeating-linear-gradient(135deg,var(--lamp) 0 6px,#e9eff4 6px 9px)}.tower-lens.white.blink{background:repeating-linear-gradient(135deg,#fff 0 6px,#607589 6px 9px)}.tower-lens.off{background:#344c58;border-color:var(--lamp);opacity:.75}.tower-lens.none{border-color:#718996;border-style:dashed;background:#304652}.tower-label small{font-size:12px;color:var(--muted);display:block}.tower-label strong{font-size:14px;display:block}.tower-base{width:57px;height:6px;background:#516c79;border-radius:0 0 5px 5px;margin:0 0 2px}"+
+        ".linked-zones{display:grid;gap:10px;border-left:1px solid #dce5ec;padding-left:12px;min-width:0}.zone-visual{min-width:0}.zone-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px;font-size:13px;font-weight:700}.zone-heading span:first-child{overflow-wrap:anywhere}.person-frame{display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;min-height:53px;border:2px solid #5fa6ba;background:#eaf5f8;border-radius:7px;padding:9px}.person-frame.empty-frame{background:#f3f7f9;border-color:#8fa8b3}.person-frame.unknown-frame{background:#f4f7f9;border-color:#aab9c3;border-style:dashed}.person-mark{display:inline-block;width:16px;height:28px;position:relative;color:#207e9a;flex:none}.person-mark:before{content:'';position:absolute;left:4px;top:0;width:8px;height:8px;border-radius:50%;background:currentColor}.person-mark:after{content:'';position:absolute;left:0;top:9px;width:16px;height:19px;background:currentColor;clip-path:polygon(27% 0,73% 0,100% 45%,81% 55%,69% 34%,69% 56%,90% 100%,59% 100%,50% 66%,41% 100%,10% 100%,31% 56%,31% 34%,19% 55%,0 45%)}.frame-text{font-size:12px;color:var(--muted)}.zone-time{font-size:11px;color:var(--muted);margin:4px 0 0}.track{grid-template-columns:126px minmax(0,1fr)}.axis{margin-left:135px}.lane-label{overflow:hidden;text-overflow:ellipsis}.people-track .lane-label{color:#116b83;font-weight:700;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;line-height:1.2}.group-divider{border:0;border-top:1px solid #dce5ec;margin:10px 0}.group-title{display:flex;align-items:center;justify-content:space-between;gap:8px}.group-title .badge{font-size:11px;white-space:nowrap}@media(max-width:620px){.track{grid-template-columns:96px minmax(0,1fr)}.axis{margin-left:102px}.group-body.paired{grid-template-columns:minmax(112px,1fr) minmax(111px,1fr);gap:9px}.linked-zones{padding-left:8px}.person-mark{width:16px}}";
+
+    private static void currentCard(StringBuilder page, Equipment machine,List<PeopleArea> zones) {
+        page.append("<section class='card' data-current-equipment='").append(safe(machine.id)).append("'><div class='card-title'><h3>").append(safe(machine.name)).append("</h3><span class='badge")
             .append(machine.current >= 0 ? " active'>状態確定" : machine.ready ? "'>判定待ち" : "'>設定途中")
-            .append("</span></div><div class='lamps'>");
+            .append("</span></div><div class='group-body").append(zones.isEmpty()?"":" paired").append("'><div class='tower-stack' aria-label='信号灯'>");
         for (int i = 0; i < machine.colors.length; i++) {
             int state = machine.lamps[i];
             String color = Detector.colorHex(machine.colors[i]);
             String type = state == Detector.OFF ? "off" : state == Detector.ON ? "on" : state == Detector.BLINK ? "blink" : "none";
-            page.append("<div class='lamp'><i aria-hidden='true' class='dot ").append(type);
+            page.append("<div class='tower-row'><div class='tower-case'><i aria-hidden='true' class='tower-lens ").append(type);
             if ("#ffffff".equals(color)) page.append(" white");
-            page.append("' style='--lamp:").append(color).append("'></i><small>")
+            page.append("' style='--lamp:").append(color).append("'></i></div><div class='tower-label'><small>")
                 .append(safe(Detector.lampLabel(machine.colors, i))).append("</small><strong>")
-                .append(state < 0 ? "判定待ち" : Detector.STATES[state]).append("</strong></div>");
+                .append(state < 0 ? "判定待ち" : Detector.STATES[state]).append("</strong></div></div>");
         }
-        page.append("</div><p class='changed'>").append(machine.currentSince > 0 ? "状態確定 " + date(machine.currentSince) : "状態確定待ち")
-            .append("</p></section>");
+        page.append("<div class='tower-base' aria-hidden='true'></div></div>");
+        if(!zones.isEmpty()){page.append("<div class='linked-zones'>");for(PeopleArea zone:zones)peopleVisual(page,zone);page.append("</div>");}
+        page.append("</div><p class='changed'>").append(machine.currentSince > 0 ? "信号灯の状態確定 " + date(machine.currentSince) : "信号灯の状態確定待ち").append("</p><a class='timeline-link' href='#timeline-").append(safe(machine.id)).append("'>時間軸を見る ↓</a></section>");
     }
 
-    private static void timeline(StringBuilder page, Equipment machine, long start, long end,long observedEnd,boolean calendar) {
-        page.append("<section class='timeline' data-equipment-id='").append(safe(machine.id)).append("'><h3>")
-            .append(safe(machine.name)).append("</h3>");
+    private static void timeline(StringBuilder page, Equipment machine,List<PeopleArea> zones,long start,long end,long observedEnd,boolean calendar) {
+        page.append("<section class='timeline' id='timeline-").append(safe(machine.id)).append("' data-equipment-id='").append(safe(machine.id)).append("'><h3 class='group-title'>")
+            .append(safe(machine.name));if(!zones.isEmpty())page.append(" <span class='badge active'>信号灯 ＋ 人数 ").append(zones.size()).append("エリア</span>");page.append("</h3>");
         for (int i = 0; i < machine.colors.length; i++) {
             page.append("<div class='track'><span class='lane-label'>").append(safe(Detector.lampLabel(machine.colors, i)))
                 .append("</span><div class='bar' role='img' aria-label='").append(safe(Detector.lampLabel(machine.colors, i))).append(" の時間軸'>");
@@ -232,9 +246,12 @@ final class DashboardPage {
             if (cursor < end) segment(page, cursor, end, "#e2e8ed", "未記録", false);
             page.append("</div></div>");
         }
+        ArrayList<String> peopleHistories=new ArrayList<>();
+        if(!zones.isEmpty())page.append("<hr class='group-divider'>");
+        for(PeopleArea zone:zones)peopleHistories.add(peopleTrack(page,zone,start,end,observedEnd));
         axis(page,start,end);
         List<Change> displayed=new ArrayList<>();for(Change change:machine.newestFirst)if(!calendar||(change.time>=start&&change.time<end))displayed.add(change);
-        page.append("</div><details id='history-").append(safe(machine.id)).append("'><summary>変化履歴 <span>").append(displayed.size())
+        page.append("</div><details id='history-").append(safe(machine.id)).append("'><summary>信号灯の変化履歴 <span>").append(displayed.size())
             .append(calendar?"件（指定期間）</span></summary>":"件（直近250件）</span></summary>");
         if (displayed.isEmpty()) page.append("<p class='caption'>この期間の変化履歴はありません。</p>");
         else {
@@ -245,7 +262,7 @@ final class DashboardPage {
             }
             page.append("</tbody></table></div>");
         }
-        page.append("</details></section>");
+        page.append("</details>");for(String history:peopleHistories)page.append(history);page.append("</section>");
     }
 
     private static void axis(StringBuilder page,long start,long end){
@@ -258,15 +275,27 @@ final class DashboardPage {
     private static String countLabel(int count){return count<0?"中断・判定待ち":count+"人";}
 
     private static void peopleCard(StringBuilder page,PeopleArea zone){
-        page.append("<section class='card people-card'><div class='card-title'><h3>").append(safe(zone.name))
-            .append("</h3><span class='badge").append(zone.current>=0?" active'>人数確定":"'>判定待ち").append("</span></div><div class='people-number'>");
+        page.append("<section class='card people-card'>");peopleVisual(page,zone);page.append("</section>");
+    }
+
+    private static void peopleVisual(StringBuilder page,PeopleArea zone){
+        page.append("<div class='zone-visual' data-zone-current='").append(safe(zone.id)).append("'><div class='zone-heading'><span>")
+            .append(safe(zone.name)).append("</span><strong class='people-number'>");
         if(zone.current>=0)page.append(zone.current).append("<small>人</small>");else page.append("—<small>人</small>");
-        page.append("</div><p class='changed'>").append(zone.currentSince>0?"状態確定 "+date(zone.currentSince):"人数確定待ち").append("</p></section>");
+        page.append("</strong></div><div class='person-frame").append(zone.current==0?" empty-frame":zone.current<0?" unknown-frame":"")
+            .append("' aria-label='").append(zone.current<0?"判定待ち":zone.current+"人").append("'>");
+        if(zone.current>0){for(int i=0;i<Math.min(12,zone.current);i++)page.append("<span class='person-mark' aria-hidden='true'></span>");if(zone.current>12)page.append("<span class='frame-text'>＋").append(zone.current-12).append("人</span>");}
+        else page.append("<span class='frame-text'>").append(zone.current==0?"人がいません":"判定待ち").append("</span>");
+        page.append("</div><p class='zone-time'>").append(zone.currentSince>0?"人数確定 "+date(zone.currentSince):"人数確定待ち").append("</p></div>");
     }
 
     private static void peopleTimeline(StringBuilder page,PeopleArea zone,long start,long end,long observedEnd){
-        page.append("<section class='timeline' data-people-id='").append(safe(zone.id)).append("'><h3>").append(safe(zone.name))
-            .append(" <span class='badge'>人数</span></h3><div class='track'><span class='lane-label'>人数</span><div class='bar people-bar' role='img' aria-label='人数の時間軸'>");
+        page.append("<section class='timeline'><h3>").append(safe(zone.name)).append(" <span class='badge'>人数</span></h3>");
+        String history=peopleTrack(page,zone,start,end,observedEnd);axis(page,start,end);page.append("</div>").append(history).append("</section>");
+    }
+
+    private static String peopleTrack(StringBuilder page,PeopleArea zone,long start,long end,long observedEnd){
+        page.append("<div class='track people-track' data-people-id='").append(safe(zone.id)).append("'><span class='lane-label' title='").append(safe(zone.name)).append("'>人数 · ").append(safe(zone.name)).append("</span><div class='bar people-bar' role='img' aria-label='").append(safe(zone.name)).append(" の人数時間軸'>");
         StringBuilder rows=new StringBuilder();long cursor=start;int periods=0;
         for(int j=zone.newestFirst.size()-1;j>=0;j--){
             Change change=zone.newestFirst.get(j);
@@ -282,11 +311,11 @@ final class DashboardPage {
             cursor=to;periods++;
         }
         if(cursor<end)segment(page,cursor,end,"#e2e8ed","未記録",false);
-        page.append("</div></div>");axis(page,start,end);
-        page.append("</div><details id='people-history-").append(safe(zone.id)).append("'><summary>人数の滞在履歴 <span>").append(periods).append("区間</span></summary>");
-        if(periods==0)page.append("<p class='caption'>この期間の人数記録はありません。</p>");
-        else page.append("<div class='table-wrap people-periods'><table><thead><tr><th>開始</th><th>終了</th><th>人数</th><th>時間</th></tr></thead><tbody>").append(rows).append("</tbody></table></div>");
-        page.append("</details></section>");
+        page.append("</div></div>");
+        StringBuilder history=new StringBuilder().append("<details id='people-history-").append(safe(zone.id)).append("'><summary>").append(safe(zone.name)).append(" · 人数の滞在履歴 <span>").append(periods).append("区間</span></summary>");
+        if(periods==0)history.append("<p class='caption'>この期間の人数記録はありません。</p>");
+        else history.append("<div class='table-wrap people-periods'><table><thead><tr><th>開始</th><th>終了</th><th>人数</th><th>時間</th></tr></thead><tbody>").append(rows).append("</tbody></table></div>");
+        return history.append("</details>").toString();
     }
 
     private static String duration(long millis){

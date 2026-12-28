@@ -80,6 +80,17 @@ public final class DashboardAcceptance {
         check(combined.contains("作業エリア &lt;A&gt;")&&combined.contains("id='people-history-zone-a'")&&combined.contains("id='people-history-zone-b'"),"independent escaped area names and histories");
         check(combined.contains("<td>2人</td><td>2分0秒</td>")&&combined.contains("<td>0人</td><td>3分0秒</td>"),"start/end and accurate occupancy durations");
         check(combined.contains("<td>中断・判定待ち</td>")&&combined.contains("<td>3人</td>"),"unknown distinct from zero and 3 people");
+        DashboardPage.PeopleArea pairedA=new DashboardPage.PeopleArea(peopleA.id,peopleA.name,peopleA.current,peopleA.currentSince,peopleA.newestFirst,"A");
+        DashboardPage.PeopleArea pairedB=new DashboardPage.PeopleArea(peopleB.id,peopleB.name,peopleB.current,peopleB.currentSince,peopleB.newestFirst,"A");
+        DashboardPage.PeopleArea orphan=new DashboardPage.PeopleArea("orphan","未登録設備の人数",-1,0,Collections.emptyList(),"removed-machine");
+        String grouped=DashboardPage.render(machines,Arrays.asList(pairedA,pairedB,orphan),NOW,true,"15m",null);
+        String group=grouped.substring(grouped.indexOf("data-equipment-id='A'"),grouped.indexOf("data-equipment-id='B'"));
+        check(group.contains("data-people-id='zone-a'")&&group.contains("data-people-id='zone-b'")&&group.contains("id='people-history-zone-a'")&&group.contains("id='people-history-zone-b'"),"two people areas and histories belong to the selected equipment");
+        check(count(group,"aria-label='全設備共通の時間軸'")==1&&count(group,"class='bar people-bar'")==2&&count(grouped,"data-people-id=")==3,"combined lanes share a single ruler and no duplicate zone");
+        check(grouped.contains("単独の人数エリア")&&grouped.contains("data-people-id='orphan'"),"removed or unlinked machine preserves standalone people area");
+        String currentGroup=grouped.substring(grouped.indexOf("data-current-equipment='A'"),grouped.indexOf("data-current-equipment='B'"));
+        check(count(currentGroup,"class='tower-row'")==3&&count(currentGroup,"class='person-mark'")==2&&currentGroup.contains("empty-frame")&&currentGroup.contains("data-zone-current='zone-b'"),"current card renders vertical tower, two people icons and empty area");
+        check(count(grouped,"class='tower-row'")==11&&grouped.contains("tower-lens blink")&&grouped.contains("unknown-frame"),"tower order, blink and unavailable occupancy visuals");
         DashboardPage.PeopleArea dateZone=new DashboardPage.PeopleArea("date-zone","人数期間",3,day.start+MINUTE,
             Arrays.asList(new DashboardPage.Change(day.start+MINUTE,3),new DashboardPage.Change(day.start-MINUTE,1)));
         String filtered=DashboardPage.render(Collections.emptyList(),Collections.singletonList(dateZone),day.start+3*MINUTE,true,"15m",day);
@@ -92,7 +103,9 @@ public final class DashboardAcceptance {
                 Arrays.asList(new DashboardPage.Change(NOW-MINUTE,17),new DashboardPage.Change(NOW-9*MINUTE,4),new DashboardPage.Change(NOW-15*MINUTE,0)));
             DashboardPage.Equipment packing=new DashboardPage.Equipment("packing-3","包装3号機",new String[]{"赤","黄","緑","青","白"},177,NOW-3*MINUTE,true,
                 Arrays.asList(new DashboardPage.Change(NOW-3*MINUTE,177),new DashboardPage.Change(NOW-11*MINUTE,91),new DashboardPage.Change(NOW-15*MINUTE,0)));
-            Files.write(Paths.get(args[0]),DashboardPage.render(Arrays.asList(press,line,packing),Arrays.asList(peopleA,peopleB),NOW,false,"15m",null).getBytes(StandardCharsets.UTF_8));
+            DashboardPage.PeopleArea pressPeople=new DashboardPage.PeopleArea(peopleA.id,"プレス機前",peopleA.current,peopleA.currentSince,peopleA.newestFirst,press.id);
+            DashboardPage.PeopleArea packPeople=new DashboardPage.PeopleArea(peopleB.id,"包装エリア",peopleB.current,peopleB.currentSince,peopleB.newestFirst,packing.id);
+            Files.write(Paths.get(args[0]),DashboardPage.render(Arrays.asList(press,line,packing),Arrays.asList(pressPeople,packPeople),NOW,false,"15m",null).getBytes(StandardCharsets.UTF_8));
         }
         System.out.println("PASS: dashboard cards, 11 aligned timeline lanes, histories, calendar range, date boundaries, refresh preservation, empty and escaped content");
     }

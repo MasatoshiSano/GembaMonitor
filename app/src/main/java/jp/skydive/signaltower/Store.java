@@ -41,6 +41,7 @@ final class Store extends SQLiteOpenHelper {
     static final class Rule { String recipients="", subject="", body=""; }
     static final class PeopleZone {
         String id=UUID.randomUUID().toString(), name="";
+        String machineId="";
         final RectF area=new RectF();
         final PeopleCounter.Temporal timer=new PeopleCounter.Temporal();
         int current=PeopleCounter.UNKNOWN;
@@ -68,12 +69,14 @@ final class Store extends SQLiteOpenHelper {
     }
     synchronized void delete(Machine m){
         machines.remove(m);
+        for(PeopleZone zone:peopleZones)if(m.id.equals(zone.machineId))zone.machineId="";
         save();
         getWritableDatabase().delete("history","id=?",new String[]{m.id});
     }
     synchronized void record(Machine m,int state,long time){getWritableDatabase().execSQL("INSERT INTO history VALUES (?,?,?)",new Object[]{m.id,time,state});}
     synchronized void record(PeopleZone zone,int count,long time){getWritableDatabase().execSQL("INSERT INTO history VALUES (?,?,?)",new Object[]{zone.id,time,count});}
     synchronized void delete(PeopleZone zone){peopleZones.remove(zone);save();getWritableDatabase().delete("history","id=?",new String[]{zone.id});}
+    synchronized Machine machineById(String id){for(Machine machine:machines)if(machine.id.equals(id))return machine;return null;}
     synchronized ArrayList<Entry> history(String id,int limit){
         ArrayList<Entry> out=new ArrayList<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,time,state FROM history WHERE id=? ORDER BY rowid DESC LIMIT ?",new String[]{id,String.valueOf(limit)})){
@@ -112,7 +115,7 @@ final class Store extends SQLiteOpenHelper {
                 all.put(o.put("lamps",lamps).put("rules",rules));
             }
             JSONArray recipients=new JSONArray();for(String address:recipientDirectory.addresses())recipients.put(address);
-            JSONArray zones=new JSONArray();for(PeopleZone zone:peopleZones)zones.put(new JSONObject().put("id",zone.id).put("name",zone.name).put("area",rect(zone.area)));
+            JSONArray zones=new JSONArray();for(PeopleZone zone:peopleZones)zones.put(new JSONObject().put("id",zone.id).put("name",zone.name).put("area",rect(zone.area)).put("machineId",zone.machineId));
             context.getSharedPreferences("settings",0).edit().putString("machines",all.toString()).putString("notificationRecipients",recipients.toString()).putString("peopleZones",zones.toString()).apply();
         }catch(JSONException e){throw new IllegalStateException(e);}
     }
@@ -132,7 +135,7 @@ final class Store extends SQLiteOpenHelper {
         android.content.SharedPreferences prefs=context.getSharedPreferences("settings",0);
         try{
             JSONArray zones=new JSONArray(prefs.getString("peopleZones","[]"));
-            for(int i=0;i<zones.length();i++){JSONObject item=zones.getJSONObject(i);PeopleZone zone=new PeopleZone();zone.id=item.getString("id");zone.name=item.getString("name");zone.area.set(rect(item.getJSONArray("area")));if(!zone.area.isEmpty())peopleZones.add(zone);}
+            for(int i=0;i<zones.length();i++){JSONObject item=zones.getJSONObject(i);PeopleZone zone=new PeopleZone();zone.id=item.getString("id");zone.name=item.getString("name");zone.area.set(rect(item.getJSONArray("area")));String linked=item.optString("machineId","");if(machineById(linked)!=null)zone.machineId=linked;if(!zone.area.isEmpty())peopleZones.add(zone);}
         }catch(JSONException e){android.util.Log.e("SignalTower","People zones parsing failed");}
         if(prefs.contains("notificationRecipients")){
             try{JSONArray entries=new JSONArray(prefs.getString("notificationRecipients","[]"));for(int i=0;i<entries.length();i++)recipientDirectory.learnLegacy(entries.getString(i));}

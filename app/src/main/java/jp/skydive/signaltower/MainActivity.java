@@ -22,13 +22,14 @@ public class MainActivity extends Activity {
     TextView ruleCount,notificationStatusBadge;
     Button monitorButton, homeNav, setupNav, notificationNav, wizardPrimary, wizardBack, wizardSecondary, wizardTertiary, voiceButton, voiceRepeat, notificationChoose;
     Button registerButton, browserButton, notificationRuleButton, notificationAutoButton, manageEquipmentButton, addressBookButton;
-    Button zoomIn,zoomOut,zoomReset,zoomPan,peopleNav,peopleSave,peopleCancel,peopleAdd,peopleStart;
+    Button zoomIn,zoomOut,zoomReset,zoomPan,peopleNav,peopleSave,peopleCancel,peopleAdd,peopleStart,peopleLinkChoice;
     LinearLayout zoomControls;
     LinearLayout setupPanel, setupPage, monitorPanel, notificationPanel, notificationPage, ruleList, machineCards, wizardActions,peoplePanel,peopleCards,peopleLive;
     TextView peopleInstruction,peopleStatus;
     EditText peopleName;
     RectF peopleDraft=new RectF();
     Store.PeopleZone editingPeopleZone;
+    String peopleDraftMachineId="";
     boolean editingPeople;
     String lastPeopleKey="";
     private static final int PEOPLE_DRAW=-3;
@@ -233,6 +234,7 @@ public class MainActivity extends Activity {
         peopleStatus=text("人物検出モデル準備中",13,MUTED,false);peoplePanel.addView(peopleStatus);
         peopleInstruction=text("人数を知りたい場所を登録しましょう。",15,INK,true);peopleInstruction.setPadding(0,dp(8),0,dp(6));peoplePanel.addView(peopleInstruction);
         peopleName=new EditText(this);peopleName.setSingleLine(true);peopleName.setHint("例：プレス機前・作業エリア");peopleName.setContentDescription("人数エリア名");peoplePanel.addView(peopleName,new LinearLayout.LayoutParams(-1,dp(52)));
+        peopleLinkChoice=action("組み合わせる設備：未選択",BG,INK,()->choosePeopleMachine(null));addAction(peoplePanel,peopleLinkChoice);
         peopleAdd=action("＋ 人数エリアを追加",TEAL,Color.WHITE,()->beginPeopleEdit(null));addAction(peoplePanel,peopleAdd);
         peopleSave=action("このエリアを保存",TEAL,Color.WHITE,this::savePeopleEdit);addAction(peoplePanel,peopleSave);
         peopleCancel=action("取消",BG,INK,this::cancelPeopleEdit);addAction(peoplePanel,peopleCancel);
@@ -246,15 +248,16 @@ public class MainActivity extends Activity {
         if(monitoring){new AlertDialog.Builder(this).setTitle("監視を一時停止しますか？").setMessage("人数エリアの範囲を設定してから監視を再開できます。")
             .setPositiveButton("停止して設定する",(d,w)->{stopMonitoring();beginPeopleEdit(zone);}).setNegativeButton("取消",null).show();return;}
         resetZoom();editingPeople=true;editingPeopleZone=zone;peopleDraft.setEmpty();
-        if(zone!=null)peopleDraft.set(zone.area);
+        if(zone!=null)peopleDraft.set(zone.area);peopleDraftMachineId=zone==null?"":zone.machineId;
         peopleName.setText(zone==null?"":zone.name);drawMode=PEOPLE_DRAW;openPage(3);updatePeopleEditor();refresh();
     }
 
     private void updatePeopleEditor(){
         if(peoplePanel==null)return;
-        peopleInstruction.setText(editingPeople?(peopleDraft.isEmpty()?"1. 左の映像をなぞり、人数を数える範囲を囲む":"2. 範囲を調整し、エリア名を入力して保存する"):
-            "人数を数えたい場所を囲みます。人物の足元が枠内にあるとカウントします。");
+        peopleInstruction.setText(editingPeople?(peopleDraft.isEmpty()?"1. 左の映像をなぞり、人数を数える範囲を囲む":"2. エリア名と組み合わせる設備を選んで保存"):
+            "人数を数える場所を登録し、設備とセットにできます。");
         peopleName.setVisibility(editingPeople?View.VISIBLE:View.GONE);
+        peopleLinkChoice.setVisibility(editingPeople?View.VISIBLE:View.GONE);peopleLinkChoice.setText("組み合わせる設備："+peopleMachineName(peopleDraftMachineId));
         peopleAdd.setVisibility(editingPeople?View.GONE:View.VISIBLE);
         peopleSave.setVisibility(editingPeople?View.VISIBLE:View.GONE);peopleSave.setEnabled(!peopleDraft.isEmpty());
         peopleCancel.setVisibility(editingPeople?View.VISIBLE:View.GONE);
@@ -267,29 +270,47 @@ public class MainActivity extends Activity {
         String name=peopleName.getText().toString().trim();if(name.isEmpty()){peopleName.setError("エリア名を入力してください");return;}
         synchronized(store){Store.PeopleZone zone=editingPeopleZone;
             if(zone==null){zone=new Store.PeopleZone();store.peopleZones.add(zone);}
-            zone.name=name;zone.area.set(peopleDraft);zone.reset();store.save();
+            zone.name=name;zone.area.set(peopleDraft);zone.machineId=store.machineById(peopleDraftMachineId)==null?"":peopleDraftMachineId;zone.reset();store.save();
         }
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(peopleName.getWindowToken(),0);
         cancelPeopleEdit();toast("人数エリアを保存しました。監視画面から開始できます。");
     }
 
-    private void cancelPeopleEdit(){editingPeople=false;editingPeopleZone=null;peopleDraft.setEmpty();drawMode=-2;resetZoom();updatePeopleEditor();refresh();}
+    private void cancelPeopleEdit(){editingPeople=false;editingPeopleZone=null;peopleDraftMachineId="";peopleDraft.setEmpty();drawMode=-2;resetZoom();updatePeopleEditor();refresh();}
+
+    private String peopleMachineName(String id){Store.Machine machine=store.machineById(id);return machine==null?"単独表示":machine.name;}
+
+    /** Change only the display relationship; saved count samples and monitoring remain intact. */
+    private void choosePeopleMachine(Store.PeopleZone zone){
+        ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();ids.add("");labels.add("組み合わせなし（単独表示）");
+        synchronized(store){for(int i=0;i<store.machines.size();i++){Store.Machine machine=store.machines.get(i);ids.add(machine.id);labels.add((i+1)+". "+machine.name);}}
+        String current=zone==null?peopleDraftMachineId:zone.machineId;int[] choice={Math.max(0,ids.indexOf(current))};
+        new AlertDialog.Builder(this).setTitle("どの設備とセットで表示しますか？")
+            .setSingleChoiceItems(labels.toArray(new String[0]),choice[0],(d,w)->choice[0]=w)
+            .setPositiveButton("選択を保存",(d,w)->{String id=ids.get(choice[0]);
+                synchronized(store){if(store.machineById(id)==null)id="";if(zone==null)peopleDraftMachineId=id;else if(store.peopleZones.contains(zone)){zone.machineId=id;store.save();}}
+                updatePeopleEditor();refresh();toast("表示の組み合わせを設定しました");
+            }).setNegativeButton("取消",null).show();
+    }
 
     private String peopleLabel(Store.PeopleZone zone){return zone.current<0?(monitoring?(peopleEngineReady?"判定待ち":"検出停止"):"監視停止"):zone.current+"人";}
 
     private void renderPeopleCards(){
         peopleCards.removeAllViews();peopleLive.removeAllViews();
         if(store.peopleZones.isEmpty())return;
-        peopleLive.addView(text("人数エリア",16,INK,true));
+        boolean standaloneHeading=false;
         for(Store.PeopleZone zone:store.peopleZones){
             LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(8),dp(7),dp(8),dp(7));card.setBackground(buttonBackground(0xffe5f1f6));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(5);peopleCards.addView(card,lp);
             LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);card.addView(line);
             line.addView(text(zone.name,16,INK,true),new LinearLayout.LayoutParams(0,-2,1));line.addView(text(peopleLabel(zone),20,0xff126982,true));
+            addAction(card,action("組み合わせ："+peopleMachineName(zone.machineId)+"  ›",Color.WHITE,TEAL,()->choosePeopleMachine(zone)));
             if(zone.currentSince>0)card.addView(text("人数確定："+BrowserServer.date(zone.currentSince),11,MUTED,false));
             pair(card,"枠を編集",()->beginPeopleEdit(zone),"削除",()->new AlertDialog.Builder(this).setTitle("人数エリアを削除しますか？")
                 .setMessage(zone.name+" の設定と人数履歴が削除されます。")
                 .setPositiveButton("削除する",(d,w)->{stopMonitoring();synchronized(store){store.delete(zone);}refresh();}).setNegativeButton("取消",null).show());
+            if(store.machineById(zone.machineId)!=null)continue;
+            if(!standaloneHeading){peopleLive.addView(text("単独の人数エリア",16,INK,true));standaloneHeading=true;}
             LinearLayout live=new LinearLayout(this);live.setGravity(Gravity.CENTER_VERTICAL);live.setPadding(dp(8),dp(8),dp(8),dp(8));live.setBackground(buttonBackground(0xffe5f1f6));
             LinearLayout.LayoutParams liveLp=new LinearLayout.LayoutParams(-1,-2);liveLp.bottomMargin=dp(4);peopleLive.addView(live,liveLp);
             live.addView(text(zone.name,15,INK,true),new LinearLayout.LayoutParams(0,-2,1));live.addView(text(peopleLabel(zone),20,0xff126982,true));live.setOnClickListener(v->navigate(3));
@@ -910,10 +931,11 @@ public class MainActivity extends Activity {
             total=store.machines.size();
             StringBuilder cardKey=new StringBuilder();
             for(Store.Machine m:store.machines){if(ready(m))readyCount++;cardKey.append(m.id).append(m.name).append(m.current).append(m.currentSince).append(ready(m)).append(Arrays.toString(m.latestLamps));for(String color:m.colors)cardKey.append(color);}
+            for(Store.PeopleZone zone:store.peopleZones)cardKey.append(zone.id).append(zone.machineId).append(zone.name).append(zone.current).append(zone.currentSince);
             cardKey.append(monitoring).append(selected==null?"":selected.id);
             if(!cardKey.toString().equals(lastCardKey)){lastCardKey=cardKey.toString();renderCards();}
             zoneCount=store.peopleZones.size();StringBuilder peopleKey=new StringBuilder();peopleKey.append(monitoring);
-            for(Store.PeopleZone zone:store.peopleZones)peopleKey.append(zone.id).append(zone.name).append(zone.current).append(zone.currentSince);
+            for(Store.PeopleZone zone:store.peopleZones)peopleKey.append(zone.id).append(zone.name).append(zone.machineId).append(peopleMachineName(zone.machineId)).append(zone.current).append(zone.currentSince);
             if(!peopleKey.toString().equals(lastPeopleKey)){lastPeopleKey=peopleKey.toString();renderPeopleCards();}
         }
         peopleStatus.setText(peopleEngineStatus);
@@ -1016,6 +1038,12 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.rightMargin=dp(2);chips.addView(chip,cp);
             }
             if(m.currentSince>0)card.addView(text(BrowserServer.date(m.currentSince),10,MUTED,false));
+            boolean linked=false;for(Store.PeopleZone zone:store.peopleZones)if(m.id.equals(zone.machineId)){
+                linked=true;LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(6),dp(5),dp(6),dp(5));row.setBackground(buttonBackground(0xffe2f1f6));
+                LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.topMargin=dp(3);card.addView(row,rowParams);
+                row.addView(text(zone.name,13,INK,true),new LinearLayout.LayoutParams(0,-2,1));row.addView(text(peopleLabel(zone),18,0xff126982,true));
+            }
+            if(linked)addAction(card,action("信号灯・人数の時間軸を見る",Color.WHITE,TEAL,()->showHistory(m.id)));
             if(!ready(m))card.addView(text("タップして設定の続きへ",12,MUTED,false));
             card.setContentDescription(m.name+"、"+detail+"、"+m.label(m.current)+"、詳細を開く");
             card.setOnClickListener(v->showEquipment(m));
@@ -1118,14 +1146,17 @@ public class MainActivity extends Activity {
         synchronized(store){for(Store.PeopleZone zone:store.peopleZones){int state=zone.timer.expire(now);if(state<0&&zone.current>=0)detectedPeople=Collections.emptyList();recordPeopleState(zone,state,time);}}
     }
     private void showHistory(){
+        showHistory(null);
+    }
+    private void showHistory(String machineId){
         Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(BG);
         LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(10),dp(4),dp(10),dp(4));layout.addView(bar,new LinearLayout.LayoutParams(-1,dp(56)));
-        TextView heading=text("設備・人数の履歴",20,INK,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        TextView heading=text(machineId==null?"設備・人数の履歴":peopleMachineName(machineId)+"　信号灯・人数の履歴",20,INK,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         Spinner range=new Spinner(this);range.setContentDescription("履歴の表示期間");range.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"15分","1時間","8時間","24時間","直近250件"}));bar.addView(range,new LinearLayout.LayoutParams(dp(122),dp(48)));
         android.webkit.WebView web=new android.webkit.WebView(this);layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         String[] ranges={"15m","1h","8h","24h","all"};
-        Runnable load=()->{if(dialog.isShowing())web.loadDataWithBaseURL(null,BrowserServer.html(store,false,ranges[Math.max(0,range.getSelectedItemPosition())],null),"text/html","utf-8",null);};
+        Runnable load=()->{if(dialog.isShowing())web.loadDataWithBaseURL(null,BrowserServer.html(store,false,ranges[Math.max(0,range.getSelectedItemPosition())],null,machineId),"text/html","utf-8",null);};
         range.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){load.run();}public void onNothingSelected(AdapterView<?> p){}});
         bar.addView(action("更新",BG,INK,load),new LinearLayout.LayoutParams(dp(64),dp(48)));
         bar.addView(action("閉じる",TEAL,Color.WHITE,dialog::dismiss),new LinearLayout.LayoutParams(dp(80),dp(48)));

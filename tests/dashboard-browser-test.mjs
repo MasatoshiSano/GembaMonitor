@@ -26,8 +26,12 @@ try{
     const command=(method,params={})=>new Promise((resolve,reject)=>{const key=++id;pending.set(key,packet=>packet.error?reject(Error(JSON.stringify(packet.error))):resolve(packet.result));ws.send(JSON.stringify({id:key,method,params}));});
     const evaluate=async expression=>{const result=await command('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.text);return result.result.value;};
     await command('Page.enable');await command('Page.navigate',{url:'http://127.0.0.1:'+port+'/'});
-    await waitFor(()=>evaluate("document.querySelectorAll('.card').length===5"),'dashboard load');
-    check(await evaluate("document.querySelectorAll('.timeline').length===5&&document.querySelectorAll('.bar:not(.people-bar)').length===11&&document.querySelectorAll('.people-bar').length===2"),'3 signal tower timelines and 2 occupancy lanes');
+    await waitFor(()=>evaluate("document.querySelectorAll('.card').length===3"),'dashboard load');
+    check(await evaluate("document.querySelectorAll('.timeline').length===3&&document.querySelectorAll('.bar:not(.people-bar)').length===11&&document.querySelectorAll('.people-bar').length===2"),'3 equipment groups with 11 signal and 2 occupancy lanes');
+    check(await evaluate("{const g=document.querySelector('[data-equipment-id=A]');g.querySelectorAll('.people-track').length===2&&g.querySelectorAll('.axis').length===1&&document.querySelector('[data-equipment-id=B]').querySelectorAll('.people-track').length===0}"),'selected tower and both people areas in one timeline, single ruler');
+    check(await evaluate("{const g=document.querySelector('[data-current-equipment=A]');g.querySelectorAll('.tower-row').length===3&&g.querySelectorAll('[data-zone-current]').length===2&&g.querySelectorAll('.person-mark').length===2&&g.querySelector('.empty-frame')!==null}"),'current state shows the signal tower and matching person icons inside area frames');
+    check(await evaluate("{const rows=Array.from(document.querySelectorAll('[data-current-equipment=A] .tower-row'));let boxes=rows.map(r=>r.getBoundingClientRect());boxes[0].y<boxes[1].y&&boxes[1].y<boxes[2].y&&rows[0].textContent.includes('赤')&&rows[1].textContent.includes('黄')&&rows[2].textContent.includes('緑')}"),'lamp colors are ordered vertically as a physical tower');
+    const currentShot=await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(workspace,'group-current.png'),Buffer.from(currentShot.data,'base64'));
     check(await evaluate("{const bars=Array.from(document.querySelectorAll('.bar,.people-bar'),e=>e.getBoundingClientRect());bars.every(r=>Math.abs(r.x-bars[0].x)<1&&Math.abs(r.width-bars[0].width)<1)}"),'signal towers and people are horizontally aligned on the same time scale');
     await evaluate("document.getElementById('history-A').open=true;document.getElementById('people-history-zone-a').open=true;document.querySelector('button[data-range=\"1h\"]').click()");
     await waitFor(()=>evaluate("location.search==='?range=1h'&&document.querySelector('button[data-range=\"1h\"]').getAttribute('aria-pressed')==='true'"),'quick range');
@@ -39,8 +43,11 @@ try{
     await delay(3400);
     check(await evaluate("document.getElementById('history-A').open&&document.getElementById('people-history-zone-a').open&&document.querySelector('input[name=from]').value==='2026-12-25'&&document.querySelector('input[name=to]').value==='2026-12-25'"),'calendar and history disclosure survive automatic refresh');
     const screenshot=await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(workspace,'calendar-dashboard.png'),Buffer.from(screenshot.data,'base64'));
-    await evaluate("document.querySelector('[data-people-id=zone-a]').scrollIntoView({block:'start'})");
+    await evaluate("document.querySelector('[data-equipment-id=A]').scrollIntoView({block:'start'})");
     const peopleShot=await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(workspace,'people-dashboard.png'),Buffer.from(peopleShot.data,'base64'));
+    await command('Emulation.setDeviceMetricsOverride',{width:620,height:850,deviceScaleFactor:1,mobile:false});
+    check(await evaluate("Array.from(document.querySelectorAll('.people-track .lane-label')).every(e=>getComputedStyle(e).whiteSpace==='normal'&&e.scrollWidth<=e.clientWidth+1)"),'names remain legible on narrow screens');
+    await command('Emulation.clearDeviceMetricsOverride');
     await evaluate("{const f=document.getElementById('calendar-filter');f.elements.from.value='2026-12-26';f.elements.to.value='2026-12-25';f.requestSubmit();}");
     check(await evaluate("document.querySelector('input[name=to]').validationMessage.includes('終了日')&&location.search==='?from=2026-12-25&to=2026-12-25'"),'reversed calendar dates rejected in browser');
 }finally{if(ws)ws.close();if(edge)edge.kill();java.kill();}
