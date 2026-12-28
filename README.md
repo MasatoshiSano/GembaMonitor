@@ -17,7 +17,7 @@ Android端末1台の背面カメラで複数設備の信号灯（積層表示灯
 
 「はじめての設定を開始」を押すと、次の8段階を画面と音声で案内します。
 
-1. スマホを横向きに固定し、カメラに映ることを確認します。カメラ権限を許可します。
+1. スマホを縦または横向きに固定し、カメラに映ることを確認します。カメラ権限を許可します。
 2. 映像で監視する設備の信号灯全体を指で囲みます。
 3. 設備の名前を入力します。
 4. 信号灯の段数を1〜5から選びます。
@@ -92,9 +92,9 @@ AndroidのGmail設定内「アプリパスワードの作り方・リンク」�
 
 ## 別のPCのCodexで開発を再開する
 
-ソースは [GitHub](https://github.com/MasatoshiSano/SignalTowerMonitor) の `main` ブランチで共有します。
+ソースは [GitHub](https://github.com/MasatoshiSano/GembaMonitor) の `main` ブランチで共有します。
 
-現在のアプリは **v0.5.1（versionCode 9）** です。信号灯と人数エリアのセット表示、縦型信号灯と人数マーク、共通タイムラインまで実装し、Pixel 10aでのUSB更新とPCの実機LAN表示を検証済みです。最新の試験状況や未実装機能は [HANDOFF.md](HANDOFF.md) を確認してください。
+開発版は **v0.5.2（versionCode 10）** です（縦横対応・実機未検証）。最後に実機検証済みの公開版は v0.5.1（versionCode 9）です。信号灯と人数エリアのセット表示、縦型信号灯と人数マーク、共通タイムラインまで実装し、Pixel 10aでのUSB更新とPCの実機LAN表示を検証済みです。最新の試験状況や未実装機能は [HANDOFF.md](HANDOFF.md) を確認してください。
 
 | ファイル | 内容 |
 |---|---|
@@ -107,13 +107,13 @@ AndroidのGmail設定内「アプリパスワードの作り方・リンク」�
 Gitが利用できるPCで、開発用フォルダーに移動して実行します。
 
 ```powershell
-git clone https://github.com/MasatoshiSano/SignalTowerMonitor.git
-Set-Location SignalTowerMonitor
+git clone https://github.com/MasatoshiSano/GembaMonitor.git
+Set-Location GembaMonitor
 git status --short --branch
 git log -1 --oneline
 ```
 
-Codexで取得した `SignalTowerMonitor` フォルダーをプロジェクトとして開き、次のように依頼してください。
+Codexで取得した `GembaMonitor` フォルダーをプロジェクトとして開き、次のように依頼してください。
 
 > AGENTS.mdとHANDOFF.mdを読み、READMEの手順で開発環境を確認してください。自動試験を実行し、HANDOFF.mdの優先タスクから開発を継続してください。ダウンロード・インストールや実メールの送信は事前に確認してください。
 
@@ -170,7 +170,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test-core.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1
 ```
 
-`test-core.ps1` の9種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
+`test-core.ps1` の10種類の試験がすべてPASSとなることを確認します。APKビルドはSDKとJDKを明示的に指定することもできます。
 
 純Java試験はJDK 17とリポジトリ内の画像だけで実行でき、Android SDK・人物検出モデルの取得前でも試せます。新しいPCではまず純Java試験で開発の基準を確立できます。任意のPCブラウザー自動試験は以下で実行できます。
 
@@ -210,7 +210,7 @@ Android端末で開発者向けオプションとUSBデバッグを有効にし�
 ### 別PCの初回完了チェック
 
 - [ ] GitHubの `main` と作業ディレクトリのコミットを確認
-- [ ] JDK 17で純Java試験9種類がPASS
+- [ ] JDK 17で純Java試験10種類がPASS
 - [ ] Android SDKの必要ツール、固定された人物検出依存ファイル3点のハッシュ検証
 - [ ] ビルドとAPK署名検証成功（必要な場合）
 - [ ] 既存実機への更新が必要な場合は同一署名鍵・利用者の承認を確認
@@ -218,30 +218,36 @@ Android端末で開発者向けオプションとUSBデバッグを有効にし�
 
 ### macOS・Linuxでの開発
 
-現時点のAPK生成スクリプトはWindows向けです。純Javaの自動試験はJDK 17があれば、macOS・Linuxでも以下の手順で実行できます（この手順は当該OSで未検証）。
+既存の JDK 17 および Android SDK Platform 36 / Build Tools 36.0.0 を使用できます。macOS では例として Homebrew 環境の既存パスを指定します（実際のインストール先に合わせてください）。
 
 ```sh
-mkdir -p build/core-tests
-javac -encoding UTF-8 --release 8 -d build/core-tests \
-  app/src/main/java/jp/skydive/signaltower/Detector.java \
-  app/src/main/java/jp/skydive/signaltower/FrameFeatures.java \
-  app/src/main/java/jp/skydive/signaltower/MailMessage.java \
-  app/src/main/java/jp/skydive/signaltower/DashboardPage.java \
-  app/src/main/java/jp/skydive/signaltower/SetupGuide.java \
-  app/src/main/java/jp/skydive/signaltower/LampLocator.java \
-  app/src/main/java/jp/skydive/signaltower/RegionEditor.java \
-  app/src/main/java/jp/skydive/signaltower/NotificationCondition.java \
-  app/src/main/java/jp/skydive/signaltower/RecipientDirectory.java \
-  app/src/main/java/jp/skydive/signaltower/PeopleCounter.java \
-  app/src/main/java/jp/skydive/signaltower/PeopleFrame.java \
-  tests/DetectorAcceptance.java tests/ImageAcceptance.java \
-  tests/MailMessageAcceptance.java tests/DashboardAcceptance.java tests/SetupGuideAcceptance.java tests/LampLocatorAcceptance.java tests/NotificationConditionAcceptance.java tests/RecipientDirectoryAcceptance.java tests/PeopleCounterAcceptance.java
-for test in DetectorAcceptance ImageAcceptance jp.skydive.signaltower.MailMessageAcceptance jp.skydive.signaltower.DashboardAcceptance jp.skydive.signaltower.SetupGuideAcceptance jp.skydive.signaltower.LampLocatorAcceptance jp.skydive.signaltower.NotificationConditionAcceptance jp.skydive.signaltower.RecipientDirectoryAcceptance jp.skydive.signaltower.PeopleCounterAcceptance; do
-  java -cp build/core-tests "$test" || exit 1
-done
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+sh test-core.sh
+sh build-apk.sh
 ```
 
-APK生成はWindowsで行うか、利用するOSに合わせて `build-apk.ps1` のビルド工程を移植してください。画像試験のPNGはリポジトリに含まれます。PythonとPillowは制御画像自体を再生成するときだけ必要です。
+`test-core.sh` の10種類の自動試験は macOS で実行済み。`build-apk.sh` は固定3ファイルのSHA-256を検証し、既存署名鍵でビルドするオフラインスクリプトです。依存ファイル不足時は停止し、ダウンロードや署名鍵の新規生成はしません。前PCの `build/people-deps/` と **同じ署名鍵** `build/debug.keystore` を非公開でコピーしてから実行してください。v0.5.2のMacでの完全ビルド・署名検証は成功済みです。Pixelの既存APKとの署名一致・データ保持の上書き更新は利用者の実行結果で確認済みです。実機の画面動作と設定・履歴保持の詳細確認は未実施です。
+
+```sh
+"$ANDROID_HOME/platform-tools/adb" devices -l
+# 先に現在のAPKと新APKの署名証明書が一致することを確認すること。
+# 利用者承認・対象端末確認後にのみ、上書きインストール（データは削除しない）：
+"$ANDROID_HOME/platform-tools/adb" install -r build/SignalTowerMonitor-debug.apk
+```
+
+Pixel 10a の既存アプリを更新する場合は、上記の個別確認の代わりに通常のターミナルで `sh update-pixel.sh` を実行できます。対象端末・既存アプリ・署名一致を確認した場合のみデータ保持の `install -r` を実行し、更新後のバージョンと初回インストール時刻を確認します。実機操作は利用者の承認後に限ります。
+
+Pixel 10a の画面検証は、端末をロック解除して監視を停止した状態で、通常のMacターミナルから `python3 verify-pixel-auto.py` を実行します（Python 3標準ライブラリと既存ADBのみ使用）。縦横回転、履歴の期間選択・更新・閉じる、監視開始・停止を自動化し、画面と結果をGit管理外の `local-private/` に保存します。監視試験では自動送信OFFと利用者による安全確認が必要で、試験履歴が追加される場合があります。既存データ削除は行わず、回転設定を復元します。自動スクリプトの実機動作は未検証です。
+
+
+ADB に接続できないときは通常のターミナルから `devices -l` を実行し、USBデバッグと端末上の許可を確認します。署名不一致の場合、アンインストール・データ消去は行いません。
+
+### 縦横対応（v0.5.2・実機未検証）
+
+- Android の画面自動回転設定に従い、横向きは左右配置、縦向きはカメラと操作パネルの上下配置に切り替えます。履歴画面では狭い幅でタイトルと期間・更新・閉じる操作を2行に配置します。
+- 回転時は監視を一時停止して中断として記録し、カメラを開き直します。登録済み領域は旧横向き座標を基準に変換しますが、実際にカメラを動かすと対象物の位置も変わるため、必ず映像と登録枠の一致を確認してから再開してください。自動送信による誤通知を防ぐため回転だけで再開しません。
+- 既存設備ID、設定保存形式、SQLite履歴、校正見本は維持します。実機確認では縦→横→縦で枠の位置、監視・履歴の期間選択・更新・閉じる、設備名入力時のキーボード、登録・校正、設定・履歴の保持を検証します。
 
 ## テスト
 

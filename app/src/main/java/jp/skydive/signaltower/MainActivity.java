@@ -6,6 +6,8 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.hardware.Camera;
+import android.hardware.display.DisplayManager;
+import android.content.res.Configuration;
 import android.view.*;
 import android.widget.*;
 import java.net.*;
@@ -23,7 +25,18 @@ public class MainActivity extends Activity {
     Button monitorButton, homeNav, setupNav, notificationNav, wizardPrimary, wizardBack, wizardSecondary, wizardTertiary, voiceButton, voiceRepeat, notificationChoose;
     Button registerButton, browserButton, notificationRuleButton, notificationAutoButton, manageEquipmentButton, addressBookButton;
     Button zoomIn,zoomOut,zoomReset,zoomPan,peopleNav,peopleSave,peopleCancel,peopleAdd,peopleStart,peopleLinkChoice;
-    LinearLayout zoomControls;
+    LinearLayout zoomControls,header,headerInfo,navRow,body,cameraColumn,cameraFooter,notificationColumns;
+    TextView brand;
+    FrameLayout pages;
+    View notificationSettings,notificationList;
+    boolean portrait,orientationNeedsCheck,layoutInitialized;
+    int displayRotation;
+    DisplayManager displayManager;
+    final DisplayManager.DisplayListener displayListener=new DisplayManager.DisplayListener(){
+        public void onDisplayAdded(int id){}
+        public void onDisplayRemoved(int id){}
+        public void onDisplayChanged(int id){if(id==getWindowManager().getDefaultDisplay().getDisplayId())updateDisplayRotation();}
+    };
     LinearLayout setupPanel, setupPage, monitorPanel, notificationPanel, notificationPage, ruleList, machineCards, wizardActions,peoplePanel,peopleCards,peopleLive;
     TextView peopleInstruction,peopleStatus;
     EditText peopleName;
@@ -84,7 +97,10 @@ public class MainActivity extends Activity {
     }};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        store=new Store(this);store.recoverInterrupted();build();server=new BrowserServer(this,store);server.start();initVoice();
+        store=new Store(this);store.recoverInterrupted();displayRotation=displayDegrees();
+        store.setDisplayRotation(displayRotation);
+        orientationNeedsCheck=displayRotation!=DisplayRotation.LEGACY_LANDSCAPE&&(!store.machines.isEmpty()||!store.peopleZones.isEmpty());
+        build();displayManager=(DisplayManager)getSystemService(DISPLAY_SERVICE);displayManager.registerDisplayListener(displayListener,handler);server=new BrowserServer(this,store);server.start();initVoice();
         peopleAnalyzer.execute(()->{
             try{peopleDetector=new PeopleDetector(getApplicationContext());peopleEngineReady=true;peopleEngineStatus="人物検出の準備完了";}
             catch(Exception|LinkageError ex){peopleEngineStatus="人物検出を開始できません。モデル・端末をご確認ください。";android.util.Log.e("SignalTower","Person detector initialization failed",ex);}
@@ -92,23 +108,77 @@ public class MainActivity extends Activity {
         });
     }
     private int dp(int x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
+    private int displayDegrees(){
+        int rotation=getWindowManager().getDefaultDisplay().getRotation();
+        return rotation==Surface.ROTATION_90?90:rotation==Surface.ROTATION_180?180:rotation==Surface.ROTATION_270?270:0;
+    }
+    @Override public void onConfigurationChanged(Configuration config){
+        super.onConfigurationChanged(config);applyResponsiveLayout();updateDisplayRotation();
+    }
+    private void updateDisplayRotation(){
+        int next=displayDegrees();if(next==displayRotation||store==null||image==null)return;
+        boolean wasMonitoring=monitoring;stopMonitoring();closeCamera();
+        synchronized(store){
+            store.setDisplayRotation(next);
+            if(creating&&selected!=null&&!store.machines.contains(selected))Store.rotateMachine(selected,displayRotation,next);
+            Store.rotateRect(draftArea,displayRotation,next);Store.rotateRect(peopleDraft,displayRotation,next);
+        }
+        displayRotation=next;orientationNeedsCheck=!store.machines.isEmpty()||!store.peopleZones.isEmpty();
+        overlay.cancelGesture();resetZoom();applyResponsiveLayout();
+        image.post(()->{openCamera();fitPreview();refresh();});
+        if(wasMonitoring)toast("画面を回転したため監視を停止しました。枠を確認して再開してください。");
+    }
+    private void applyResponsiveLayout(){
+        if(header==null||pages==null||notificationColumns==null)return;
+        boolean nextPortrait=getResources().getConfiguration().orientation==Configuration.ORIENTATION_PORTRAIT;
+        if(layoutInitialized&&portrait==nextPortrait)return;
+        portrait=nextPortrait;layoutInitialized=true;cameraColumn.setVisibility(View.VISIBLE);
+        header.removeAllViews();headerInfo.removeAllViews();header.setOrientation(portrait?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        brand.setText(portrait?"現場モニター":"現場\nモニター");
+        if(portrait){
+            header.addView(headerInfo,new LinearLayout.LayoutParams(-1,dp(40)));
+            headerInfo.addView(brand,new LinearLayout.LayoutParams(0,-1,1));
+            headerInfo.addView(status,new LinearLayout.LayoutParams(0,-1,1));
+            header.addView(navRow,new LinearLayout.LayoutParams(-1,dp(48)));
+            header.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+        }else{
+            header.addView(brand,new LinearLayout.LayoutParams(dp(100),-1));
+            header.addView(navRow,new LinearLayout.LayoutParams(0,-1,5));
+            header.addView(status,new LinearLayout.LayoutParams(0,-1,1.25f));
+            header.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(56)));
+        }
+        body.setOrientation(portrait?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        cameraColumn.setLayoutParams(portrait?new LinearLayout.LayoutParams(-1,0,1f):new LinearLayout.LayoutParams(0,-1,1.45f));
+        pages.setLayoutParams(portrait?new LinearLayout.LayoutParams(-1,0,1.25f):new LinearLayout.LayoutParams(0,-1,1.15f));
+        cameraFooter.setOrientation(portrait?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        cameraFooter.setLayoutParams(new LinearLayout.LayoutParams(-1,portrait?-2:dp(48)));
+        guidance.setLayoutParams(portrait?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-1,1));
+        zoomControls.setLayoutParams(new LinearLayout.LayoutParams(-2,portrait?dp(48):-1));
+        notificationColumns.setOrientation(portrait?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        notificationSettings.setLayoutParams(portrait?new LinearLayout.LayoutParams(-1,0,1):new LinearLayout.LayoutParams(0,-1,1));
+        LinearLayout.LayoutParams list=portrait?new LinearLayout.LayoutParams(-1,0,1.1f):new LinearLayout.LayoutParams(0,-1,1.55f);
+        if(portrait)list.topMargin=dp(8);else list.leftMargin=dp(10);notificationList.setLayoutParams(list);
+        image.post(this::fitPreview);refresh();
+    }
     private void build(){
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);setContentView(root);
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setBackgroundColor(NAVY);
+        header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setBackgroundColor(NAVY);
         header.setPadding(dp(8),dp(4),dp(8),dp(4));root.addView(header,new LinearLayout.LayoutParams(-1,dp(56)));
-        TextView brand=text("現場\nモニター",15,Color.WHITE,true);brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand=text("現場\nモニター",15,Color.WHITE,true);brand.setGravity(Gravity.CENTER_VERTICAL);
+        headerInfo=new LinearLayout(this);headerInfo.setGravity(Gravity.CENTER_VERTICAL);navRow=new LinearLayout(this);navRow.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(brand,new LinearLayout.LayoutParams(dp(100),-1));
-        homeNav=nav(header,"監視",()->navigate(0));
-        setupNav=nav(header,"設備",()->navigate(1));
-        peopleNav=nav(header,"人数",()->navigate(3));
-        nav(header,"履歴",()->leaveSetup(this::showHistory));
-        notificationNav=nav(header,"通知",()->navigate(2));
+        header.addView(navRow,new LinearLayout.LayoutParams(0,-1,5));
+        homeNav=nav(navRow,"監視",()->navigate(0));
+        setupNav=nav(navRow,"設備",()->navigate(1));
+        peopleNav=nav(navRow,"人数",()->navigate(3));
+        nav(navRow,"履歴",()->leaveSetup(this::showHistory));
+        notificationNav=nav(navRow,"通知",()->navigate(2));
         status=text("カメラ準備中",12,0xffe2eff7,true);status.setGravity(Gravity.CENTER);
         header.addView(status,new LinearLayout.LayoutParams(0,-1,1.25f));
 
         FrameLayout bodyContainer=new FrameLayout(this);root.addView(bodyContainer,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout body=new LinearLayout(this);bodyContainer.addView(body,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout cameraColumn=new LinearLayout(this);cameraColumn.setOrientation(1);cameraColumn.setBackgroundColor(0xff14242e);
+        body=new LinearLayout(this);bodyContainer.addView(body,new FrameLayout.LayoutParams(-1,-1));
+        cameraColumn=new LinearLayout(this);cameraColumn.setOrientation(1);cameraColumn.setBackgroundColor(0xff14242e);
         body.addView(cameraColumn,new LinearLayout.LayoutParams(0,-1,1.45f));
         image=new FrameLayout(this);image.setBackgroundColor(Color.BLACK);cameraColumn.addView(image,new LinearLayout.LayoutParams(-1,0,1));
         preview=new TextureView(this);image.addView(preview,new FrameLayout.LayoutParams(-1,-1));
@@ -122,9 +192,9 @@ public class MainActivity extends Activity {
             public boolean onSurfaceTextureDestroyed(SurfaceTexture texture){closeCamera();return true;}
             public void onSurfaceTextureUpdated(SurfaceTexture texture){}
         });
-        guidance=text("スマホを横向きに固定してください。",13,0xffe7f0f5,true);
+        guidance=text("スマホを縦または横向きに固定してください。",13,0xffe7f0f5,true);
         guidance.setGravity(Gravity.CENTER_VERTICAL);guidance.setPadding(dp(10),dp(4),dp(10),dp(4));
-        LinearLayout cameraFooter=new LinearLayout(this);cameraFooter.setGravity(Gravity.CENTER_VERTICAL);cameraColumn.addView(cameraFooter,new LinearLayout.LayoutParams(-1,dp(48)));
+        cameraFooter=new LinearLayout(this);cameraFooter.setGravity(Gravity.CENTER_VERTICAL);cameraColumn.addView(cameraFooter,new LinearLayout.LayoutParams(-1,dp(48)));
         cameraFooter.addView(guidance,new LinearLayout.LayoutParams(0,-1,1));
         zoomControls=new LinearLayout(this);cameraFooter.addView(zoomControls,new LinearLayout.LayoutParams(-2,-1));
         zoomOut=action("−",BG,INK,()->changeZoom(-.5f));zoomOut.setContentDescription("映像を縮小");
@@ -132,7 +202,7 @@ public class MainActivity extends Activity {
         zoomReset=action("全体",BG,INK,this::resetZoom);zoomPan=action("移動",BG,INK,()->{panMode=!panMode;refresh();});
         for(Button b:new Button[]{zoomOut,zoomIn,zoomReset,zoomPan}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(44));lp.leftMargin=dp(3);zoomControls.addView(b,lp);}
 
-        FrameLayout pages=new FrameLayout(this);pages.setBackgroundColor(Color.WHITE);body.addView(pages,new LinearLayout.LayoutParams(0,-1,1.15f));
+        pages=new FrameLayout(this);pages.setBackgroundColor(Color.WHITE);body.addView(pages,new LinearLayout.LayoutParams(0,-1,1.15f));
         monitorPanel=scrollPage(pages);
         TextView monitorTitle=text("設備・人数の状態",21,INK,true);monitorPanel.addView(monitorTitle);
         monitorSummary=text("",13,MUTED,false);monitorSummary.setPadding(0,dp(4),0,dp(8));monitorPanel.addView(monitorSummary);
@@ -192,7 +262,15 @@ public class MainActivity extends Activity {
         buildNotificationPage(bodyContainer);
 
         populate();
-        openPage(0);
+        openPage(0);applyResponsiveLayout();
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(b-t==ob-ot&&r-l==or-ol)return;
+            // The IME can consume most of a phone's portrait window; prioritize the active text form.
+            boolean inputFocused=getCurrentFocus() instanceof EditText;
+            boolean compact=portrait&&inputFocused&&!monitoring&&(page==1||page==3)&&b-t<dp(480);
+            int visibility=compact?View.GONE:View.VISIBLE;
+            if(cameraColumn.getVisibility()!=visibility)cameraColumn.setVisibility(visibility);
+        });
     }
     private void buildNotificationPage(FrameLayout parent){
         // The camera stays attached behind this opaque page so monitoring can continue.
@@ -206,9 +284,9 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams badgeSize=new LinearLayout.LayoutParams(-2,-2);badgeSize.rightMargin=dp(12);heading.addView(notificationStatusBadge,badgeSize);
         ruleCount=text("登録済み 0件",15,TEAL,true);heading.addView(ruleCount);
 
-        LinearLayout columns=new LinearLayout(this);notificationPage.addView(columns,new LinearLayout.LayoutParams(-1,0,1));
+        notificationColumns=new LinearLayout(this);LinearLayout columns=notificationColumns;notificationPage.addView(columns,new LinearLayout.LayoutParams(-1,0,1));
         ScrollView settingsScroll=new ScrollView(this);settingsScroll.setFillViewport(true);settingsScroll.setBackground(buttonBackground(Color.WHITE));
-        columns.addView(settingsScroll,new LinearLayout.LayoutParams(0,-1,1));
+        columns.addView(settingsScroll,new LinearLayout.LayoutParams(0,-1,1));notificationSettings=settingsScroll;
         notificationPanel=new LinearLayout(this);notificationPanel.setOrientation(LinearLayout.VERTICAL);notificationPanel.setPadding(dp(12),dp(10),dp(12),dp(10));settingsScroll.addView(notificationPanel);
         notificationPanel.addView(text("新しい通知を設定",18,INK,true));
         notificationPanel.addView(text("設備とランプの状態を選びます。",14,MUTED,false));
@@ -221,7 +299,7 @@ public class MainActivity extends Activity {
         notificationResult=text("",13,MUTED,false);notificationResult.setPadding(0,0,0,dp(8));notificationPanel.addView(notificationResult);
 
         LinearLayout listColumn=new LinearLayout(this);listColumn.setOrientation(LinearLayout.VERTICAL);listColumn.setPadding(dp(12),dp(9),dp(12),dp(9));listColumn.setBackground(buttonBackground(Color.WHITE));
-        LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-1,1.55f);right.leftMargin=dp(10);columns.addView(listColumn,right);
+        LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-1,1.55f);right.leftMargin=dp(10);columns.addView(listColumn,right);notificationList=listColumn;
         listColumn.addView(text("設定済みの通知",18,INK,true));
         TextView listNote=text("信号灯の状態・宛先・件名",12,MUTED,false);listNote.setPadding(0,0,0,dp(4));listColumn.addView(listNote);
         ScrollView listScroll=new ScrollView(this);listScroll.setFillViewport(true);listColumn.addView(listScroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -385,7 +463,7 @@ public class MainActivity extends Activity {
     private void openPage(int next){
         if(page==1&&next!=1&&drawMode!=-2)drawMode=-2;
         page=next;
-        if(page!=1&&page!=3)resetZoom();
+        if(page!=1&&page!=3){cameraColumn.setVisibility(View.VISIBLE);resetZoom();}
         ((View)monitorPanel.getParent()).setVisibility(page==0?View.VISIBLE:View.GONE);
         setupPage.setVisibility(page==1?View.VISIBLE:View.GONE);
         notificationPage.setVisibility(page==2?View.VISIBLE:View.GONE);
@@ -454,11 +532,11 @@ public class MainActivity extends Activity {
         if(selected==null&&!creating&&wizardStage!=SETUP_HOME)wizardStage=SETUP_HOME;
         switch(wizardStage){
             case FIX:
-                stage="スマホの準備";instruction="まず、スマホを横向きに固定してください。";
+                stage="スマホの準備";instruction="まず、スマホを縦または横向きに固定してください。";
                 detail="監視したい信号灯が映像内にはっきり見える位置に置きます。";primary="固定しました";back="中止";break;
             case NEW_AREA:
                 stage="設備を囲む";instruction="次に、信号灯を囲みましょう。";
-                detail="左の映像で、信号灯全体が入るように対角線を指でなぞります。";
+                detail="カメラ映像で、信号灯全体が入るように対角線を指でなぞります。";
                 if(!draftArea.isEmpty())primary="この枠で次へ";
                 back="戻る";break;
             case NAME:
@@ -913,6 +991,13 @@ public class MainActivity extends Activity {
     }
     private void startMonitoring(){
         if(camera==null||latest==null){retryCamera();return;}
+        if(orientationNeedsCheck){
+            final int confirmedRotation=displayRotation;
+            new AlertDialog.Builder(this).setTitle("監視範囲を確認してください")
+                .setMessage("端末の向きが変わりました。設備と人数エリアの枠が実物と一致しているか確認してください。ずれている場合は設定で調整してください。")
+                .setPositiveButton("確認して開始",(d,w)->{if(displayRotation==confirmedRotation){orientationNeedsCheck=false;startMonitoring();}})
+                .setNegativeButton("取消",null).show();return;
+        }
         synchronized(store){
             boolean anyReady=false;previewAnalysis=false;for(Store.Machine m:store.machines)if(ready(m)){anyReady=true;previewAnalysis|=m.previewSamples;}
             monitorPeople=!store.peopleZones.isEmpty();
@@ -954,8 +1039,9 @@ public class MainActivity extends Activity {
         else if(panMode)guidance.setText("指で映像を移動　「固定」で枠を調整");
         else if(drawMode==PEOPLE_DRAW)guidance.setText("人数を数える範囲を指で囲む  ↘");
         else if(drawMode!=-2)guidance.setText(drawMode==-1?"信号灯全体を指で囲む  ↘":"上から "+(drawMode+1)+"段目の光る部分を指で囲む");
-        else if(page==1)guidance.setText("カメラ映像　画面右の案内に沿って進んでください");
+        else if(page==1)guidance.setText("カメラ映像　画面の案内に沿って進んでください");
         else if(monitoring)guidance.setText("監視中　カメラを動かさないでください");
+        else if(orientationNeedsCheck)guidance.setText("端末の向き変更後は枠を確認して監視を再開してください。");
         else guidance.setText(total==0?"映像内の設備を登録しましょう。":"監視の準備ができたら開始ボタンを押してください。");
         monitorSummary.setText(total==0&&zoneCount==0?"初回セットアップ":total+"台登録  •  "+readyCount+"台準備完了  •  "+zoneCount+"人数エリア"+(readyCount<total?"  •  "+(total-readyCount)+"台設定途中":""));
         monitorEmpty.setText(total==0&&zoneCount==0?"信号灯または人数を監視したい場所を登録しましょう。":"");
@@ -1072,23 +1158,23 @@ public class MainActivity extends Activity {
         else toast("カメラ映像を確認し、もう一度押してください。");
     }
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
-    @Override protected void onResume(){super.onResume();foreground=true;if(preview.isAvailable())openCamera();if(page==1)updateWizard(true);handler.post(tick);}
+    @Override protected void onResume(){super.onResume();foreground=true;updateDisplayRotation();if(preview.isAvailable())openCamera();if(page==1)updateWizard(true);handler.post(tick);}
     @Override protected void onPause(){foreground=false;handler.removeCallbacks(tick);if(voiceReady)voice.stop();stopMonitoring();closeCamera();super.onPause();}
-    @Override protected void onDestroy(){if(server!=null)server.close();if(voice!=null){voice.stop();voice.shutdown();voice=null;}analyzer.shutdownNow();peopleAnalyzer.execute(()->{if(peopleDetector!=null)peopleDetector.close();});peopleAnalyzer.shutdown();mailer.close();super.onDestroy();}
+    @Override protected void onDestroy(){if(displayManager!=null)displayManager.unregisterDisplayListener(displayListener);if(server!=null)server.close();if(voice!=null){voice.stop();voice.shutdown();voice=null;}analyzer.shutdownNow();peopleAnalyzer.execute(()->{if(peopleDetector!=null)peopleDetector.close();});peopleAnalyzer.shutdown();mailer.close();super.onDestroy();}
     @Override public void onRequestPermissionsResult(int code,String[] p,int[] grants){super.onRequestPermissionsResult(code,p,grants);if(code==1&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)openCamera();}
     private void openCamera(){
         if(camera!=null||!foreground||!preview.isAvailable())return;
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.CAMERA},1);return;}
         try{int id=-1;Camera.CameraInfo info=new Camera.CameraInfo();for(int i=0;i<Camera.getNumberOfCameras();i++){Camera.getCameraInfo(i,info);if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK){id=i;break;}}
             if(id<0)throw new IllegalStateException("背面カメラがありません");camera=Camera.open(id);
-            int rotation=getWindowManager().getDefaultDisplay().getRotation();int degrees=rotation==Surface.ROTATION_90?90:rotation==Surface.ROTATION_180?180:rotation==Surface.ROTATION_270?270:0;
+            int degrees=displayRotation;
             orientation=(info.orientation-degrees+360)%360;camera.setDisplayOrientation(orientation);
             Camera.Parameters p=camera.getParameters();Camera.Size best=null;
             for(Camera.Size size:p.getSupportedPreviewSizes())if(best==null||Math.abs(size.width-960)+Math.abs(size.height-540)<Math.abs(best.width-960)+Math.abs(best.height-540))best=size;
             p.setPreviewSize(best.width,best.height);p.setPreviewFormat(ImageFormat.NV21);
             if(p.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO))p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);
             camera.setParameters(p);Camera.Size actual=camera.getParameters().getPreviewSize();frameWidth=actual.width;frameHeight=actual.height;fitPreview();camera.setPreviewTexture(preview.getSurfaceTexture());
-            camera.setPreviewCallback((data,c)->{long now=SystemClock.elapsedRealtime();if(now-lastFrame<90)return;latest=data;lastFrame=now;if(monitoring&&analyzing.compareAndSet(false,true)){int session=generation;PreviewPixels display=previewAnalysis?previewPixels():null;analyzer.execute(()->{try{process(data,display,now,session);}finally{analyzing.set(false);}});}
+            camera.setPreviewCallback((data,c)->{if(c!=camera)return;long now=SystemClock.elapsedRealtime();if(now-lastFrame<90)return;latest=data;lastFrame=now;if(monitoring&&analyzing.compareAndSet(false,true)){int session=generation;PreviewPixels display=previewAnalysis?previewPixels():null;analyzer.execute(()->{try{process(data,display,now,session);}finally{analyzing.set(false);}});}
                 if(monitoring&&monitorPeople&&peopleEngineReady&&now-lastPeopleFrame>=500&&countingPeople.compareAndSet(false,true)){
                     lastPeopleFrame=now;int session=generation,w=frameWidth,h=frameHeight,frameRotation=orientation;byte[] image=data.clone();
                     peopleAnalyzer.execute(()->{try{processPeople(image,w,h,frameRotation,now,session);}finally{countingPeople.set(false);}});
@@ -1151,16 +1237,26 @@ public class MainActivity extends Activity {
     private void showHistory(String machineId){
         Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(BG);
-        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(10),dp(4),dp(10),dp(4));layout.addView(bar,new LinearLayout.LayoutParams(-1,dp(56)));
-        TextView heading=text(machineId==null?"設備・人数の履歴":peopleMachineName(machineId)+"　信号灯・人数の履歴",20,INK,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        Spinner range=new Spinner(this);range.setContentDescription("履歴の表示期間");range.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"15分","1時間","8時間","24時間","直近250件"}));bar.addView(range,new LinearLayout.LayoutParams(dp(122),dp(48)));
-        android.webkit.WebView web=new android.webkit.WebView(this);layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(10),dp(4),dp(10),dp(4));layout.addView(bar,new LinearLayout.LayoutParams(-1,-2));
+        TextView heading=text(machineId==null?"設備・人数の履歴":peopleMachineName(machineId)+"　信号灯・人数の履歴",20,INK,true);
+        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);
+        Spinner range=new Spinner(this);range.setContentDescription("履歴の表示期間");range.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"15分","1時間","8時間","24時間","直近250件"}));controls.addView(range,new LinearLayout.LayoutParams(0,dp(48),1));
+        android.webkit.WebView web=new android.webkit.WebView(this);web.getSettings().setUseWideViewPort(true);web.getSettings().setLoadWithOverviewMode(false);layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         String[] ranges={"15m","1h","8h","24h","all"};
         Runnable load=()->{if(dialog.isShowing())web.loadDataWithBaseURL(null,BrowserServer.html(store,false,ranges[Math.max(0,range.getSelectedItemPosition())],null,machineId),"text/html","utf-8",null);};
         range.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){load.run();}public void onNothingSelected(AdapterView<?> p){}});
-        bar.addView(action("更新",BG,INK,load),new LinearLayout.LayoutParams(dp(64),dp(48)));
-        bar.addView(action("閉じる",TEAL,Color.WHITE,dialog::dismiss),new LinearLayout.LayoutParams(dp(80),dp(48)));
-        dialog.setOnDismissListener(d->{layout.removeView(web);web.destroy();});dialog.setContentView(layout);dialog.show();load.run();
+        controls.addView(action("更新",BG,INK,load),new LinearLayout.LayoutParams(dp(64),dp(48)));
+        controls.addView(action("閉じる",TEAL,Color.WHITE,dialog::dismiss),new LinearLayout.LayoutParams(dp(64),dp(48)));
+        Runnable arrange=()->{
+            boolean narrow=layout.getWidth()>0?layout.getWidth()<dp(600):portrait;
+            int direction=narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL;
+            if(bar.getChildCount()>0&&bar.getOrientation()==direction)return;
+            bar.removeAllViews();bar.setOrientation(direction);
+            bar.addView(heading,narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
+            bar.addView(controls,narrow?new LinearLayout.LayoutParams(-1,dp(48)):new LinearLayout.LayoutParams(dp(260),dp(48)));
+        };
+        arrange.run();layout.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)arrange.run();});
+        dialog.setOnDismissListener(d->{layout.removeView(web);web.destroy();});dialog.setContentView(layout);dialog.show();dialog.getWindow().setLayout(-1,-1);load.run();
     }
     private void rules(){
         if(selected==null||!store.machines.contains(selected)){chooseNotificationMachine(true);return;}
@@ -1183,6 +1279,14 @@ public class MainActivity extends Activity {
         ScrollView choicesScroll=new ScrollView(this);choicesScroll.setFillViewport(true);choicesScroll.setBackground(buttonBackground(Color.WHITE));
         LinearLayout.LayoutParams selectorSize=new LinearLayout.LayoutParams(0,-1,2.4f);selectorSize.leftMargin=dp(10);body.addView(choicesScroll,selectorSize);
         LinearLayout choices=new LinearLayout(this);choices.setOrientation(1);choices.setPadding(dp(10),dp(8),dp(10),dp(8));choicesScroll.addView(choices);
+        Runnable arrangeCondition=()->{
+            boolean narrow=layout.getWidth()>0?layout.getWidth()<dp(600):portrait;
+            body.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+            previewCard.setLayoutParams(narrow?new LinearLayout.LayoutParams(-1,0,1):new LinearLayout.LayoutParams(0,-1,1));
+            LinearLayout.LayoutParams choiceSize=narrow?new LinearLayout.LayoutParams(-1,0,2.4f):new LinearLayout.LayoutParams(0,-1,2.4f);
+            if(narrow)choiceSize.topMargin=dp(8);else choiceSize.leftMargin=dp(10);choicesScroll.setLayoutParams(choiceSize);
+        };
+        arrangeCondition.run();layout.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)arrangeCondition.run();});
         for(int i=0;i<machine.lampCount();i++){
             int lamp=i;String color=machine.colors[lamp];
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(4),0,dp(4));choices.addView(row,new LinearLayout.LayoutParams(-1,dp(60)));
@@ -1197,8 +1301,8 @@ public class MainActivity extends Activity {
             updateConditionButtons(buttons,color,condition.state(lamp),machine.lampLabel(lamp));
         }
         Runnable back=()->{dialog.dismiss();if(draft!=null)editRule(machine,initialState,originalState,draft);};
-        LinearLayout footer=new LinearLayout(this);footer.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);layout.addView(footer,new LinearLayout.LayoutParams(-1,dp(58)));
-        footer.addView(action(draft==null?"取消":"文面へ戻る",Color.WHITE,INK,back),new LinearLayout.LayoutParams(dp(112),dp(48)));
+        LinearLayout footer=new LinearLayout(this);footer.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);layout.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+        footer.addView(action(draft==null?"取消":"文面へ戻る",Color.WHITE,INK,back),new LinearLayout.LayoutParams(0,dp(48),1));
         Button proceed=action("宛先・文面へ",TEAL,Color.WHITE,()->{
             int key=condition.key();boolean available;
             synchronized(store){available=NotificationCondition.canSave(machine.rules.keySet(),originalState,key);}
@@ -1210,7 +1314,7 @@ public class MainActivity extends Activity {
                 return;
             }
             dialog.dismiss();editRule(machine,key,originalState,draft);
-        });LinearLayout.LayoutParams proceedSize=new LinearLayout.LayoutParams(dp(184),dp(48));proceedSize.leftMargin=dp(8);footer.addView(proceed,proceedSize);
+        });LinearLayout.LayoutParams proceedSize=new LinearLayout.LayoutParams(0,dp(48),1.65f);proceedSize.leftMargin=dp(8);footer.addView(proceed,proceedSize);
         dialog.setOnCancelListener(d->{if(draft!=null)editRule(machine,initialState,originalState,draft);});dialog.setContentView(layout);dialog.show();
     }
     private void updateConditionButtons(Button[] buttons,String lampColor,int selectedState,String lampLabel){
@@ -1386,7 +1490,9 @@ public class MainActivity extends Activity {
     }
     class Overlay extends View {
         Paint paint=new Paint(3);RectF moving,editing;float startX,startY,rawX,rawY,panStartX,panStartY;int editEdges;
+        boolean touching;
         Overlay(){super(MainActivity.this);}
+        void cancelGesture(){moving=null;editing=null;touching=false;invalidate();}
         private RectF viewRect(RectF r){return new RectF(r.left*getWidth(),r.top*getHeight(),r.right*getWidth(),r.bottom*getHeight());}
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
@@ -1471,6 +1577,9 @@ public class MainActivity extends Activity {
             paint.setColor(Color.WHITE);canvas.drawText(visible,x+dp(4),y+dp(12),paint);paint.setTypeface(Typeface.DEFAULT);
         }
         @Override public boolean onTouchEvent(android.view.MotionEvent e){
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN)touching=true;
+            else if(!touching)return true;
+            if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL)touching=false;
             if(panMode&&zoomScale>1){
                 switch(e.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:rawX=e.getRawX();rawY=e.getRawY();panStartX=zoomX;panStartY=zoomY;return true;
@@ -1530,8 +1639,9 @@ public class MainActivity extends Activity {
             saveMachineChanges();if(existing&&wizardStage==NEW_AREA){updateWizard(false);refresh();}else afterDraw();return;
         }
         if(selected==null||!selected.area.contains(completed)){toast("設備全体の枠の内側で、光る部分を囲んでください");return;}
-        Store.Machine target=selected;int lamp=drawMode;boolean existing=!target.lamps[lamp].isEmpty();
+        Store.Machine target=selected;int lamp=drawMode;int regionRotation=displayRotation;boolean existing=!target.lamps[lamp].isEmpty();
         Runnable apply=()->{
+            Store.rotateRect(completed,regionRotation,displayRotation);
             if(!target.lamps[lamp].equals(completed)){
                 target.lamps[lamp].set(completed);target.off[lamp].clear();target.on[lamp].clear();saveMachineChanges();
                 if(creating&&draftGuesses!=null){PreviewPixels frame=previewPixels();String color=frame==null?null:LampLocator.color(frame.pixels,frame.width,frame.height,coordinates(completed));draftGuesses[lamp]=color;if(color!=null)target.colors[lamp]=color;}

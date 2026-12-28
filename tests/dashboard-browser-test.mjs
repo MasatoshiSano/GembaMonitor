@@ -47,6 +47,11 @@ try{
     const peopleShot=await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(workspace,'people-dashboard.png'),Buffer.from(peopleShot.data,'base64'));
     await command('Emulation.setDeviceMetricsOverride',{width:620,height:850,deviceScaleFactor:1,mobile:false});
     check(await evaluate("Array.from(document.querySelectorAll('.people-track .lane-label')).every(e=>getComputedStyle(e).whiteSpace==='normal'&&e.scrollWidth<=e.clientWidth+1)"),'names remain legible on narrow screens');
+    await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    check(await evaluate("{const group=document.querySelector('.group-body.paired');return getComputedStyle(group).gridTemplateColumns.split(' ').length===1&&document.documentElement.scrollWidth<=innerWidth+1&&Array.from(document.querySelectorAll('.timeline,.card')).every(e=>e.getBoundingClientRect().right<=innerWidth+1)}"),'portrait phone: paired cards stack and page has no horizontal overflow');
+    check(await evaluate("document.getElementById('history-A').open&&document.getElementById('people-history-zone-a').open"),'portrait retains expanded history');
+    await command('Emulation.setDeviceMetricsOverride',{width:844,height:390,deviceScaleFactor:1,mobile:true});
+    check(await evaluate("{const g=document.querySelector('[data-equipment-id=A]');const bars=[...g.querySelectorAll('.bar')].map(e=>e.getBoundingClientRect());return document.getElementById('history-A').open&&bars.every(r=>Math.abs(r.x-bars[0].x)<1&&Math.abs(r.width-bars[0].width)<1)}"),'landscape rotation retains history and common time axis');
     await command('Emulation.clearDeviceMetricsOverride');
     await evaluate("{const f=document.getElementById('calendar-filter');f.elements.from.value='2026-12-26';f.elements.to.value='2026-12-25';f.requestSubmit();}");
     check(await evaluate("document.querySelector('input[name=to]').validationMessage.includes('終了日')&&location.search==='?from=2026-12-25&to=2026-12-25'"),'reversed calendar dates rejected in browser');

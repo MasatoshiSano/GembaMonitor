@@ -1,20 +1,29 @@
 # 現場モニター 開発引き継ぎ
 
-更新基準はアプリ v0.5.1（versionCode 9）の実装と試験結果。初回公開コミットは `3647a3c`。新しいPCでは [README.md](README.md) の環境構築手順と [AGENTS.md](AGENTS.md) の設計方針を参照する。
+実機検証済み基準は v0.5.1（versionCode 9）。開発版 v0.5.2（versionCode 10）は縦横対応を追加。初回公開コミットは `3647a3c`。新しいPCでは [README.md](README.md) の環境構築手順と [AGENTS.md](AGENTS.md) の設計方針を参照する。
 
-## 次のPCで再開するときの基準
+## v0.5.2 縦横対応（2026-12-28、Macで開発）
+
+- Manifestを `fullUser` に変更し、画面自動回転設定に従う。縦向きはカメラ・操作を上下に、履歴のタイトルと期間・更新・閉じるを2行に配置。横向きの左右配置は維持。通知条件画面も狭い幅で上下にする。
+- `DisplayRotation` による四方向の枠変換を追加。旧横向き保存座標を維持し、回転だけでは設定を保存し直さない。監視中の回転は中断記録を残して監視停止し、利用者が実物と枠の一致を確認して手動再開する。既存のID、校正、履歴DB、パッケージIDは変更しない。
+- Macの既存JDK 17で純Java10種類PASS。利用者承認のもとUSBから旧署名鍵・固定依存3ファイルをGit管理外の `build/` に移行し、SHA-256完全一致を確認。`build-apk.sh` による実APKの生成・署名検証（v1/v2/v3）・zipalignが成功。APK内のv0.5.2/versionCode 10、パッケージID維持、モデルのSHA-256、arm64-v8aライブラリ、DEX、移行鍵との証明書一致を確認。`build/SignalTowerMonitor-debug.apk` のSHA-256: `a8a6133454362f811f822ac1e8aed1f7b861af4032e200c17225b6a6b17da45b`。利用者の通常ターミナルの実行結果により、既存v0.5.1 APKとv0.5.2の署名一致、`install -r` 成功、v0.5.2/versionCode 10、Android firstInstallTime不変を確認。実機のUI・保存済み設定/校正・履歴内容の確認は未検証。
+- 利用者の通常のMacターミナルでADBがPixel 10aを `device` として認識したことを確認。この実行環境ではADBのソケット作成が権限エラー。縦横実機UI、カメラ・監視・履歴操作、データ保持は未検証。Chromeのヘッドレス起動も失敗したため、ブラウザーの縦横実画面テストは未検証（試験コードは追加）。当該実機更新時はGitHubへのpush、データ削除・実メール送信は行っていない。
+- 利用者から署名一致時の上書き更新・実機検証の承認を取得。実行環境のADB制限は再確認して継続中のため、通常のMacターミナル用 `update-pixel.sh` を追加した。Pixel 10a・既存パッケージ・APKバージョン・署名一致を確認した場合のみ `install -r` を許可。署名不一致の停止と署名一致時の更新・版確認は模擬ADBで試験合格。利用者が実機に対し実行し、署名一致および上書き更新成功を確認。
+- 次のP0：v0.5.2は上書き更新済み。通常のMacターミナルで `python3 verify-pixel-auto.py` を実行する。ADBで対象端末・版を確認し、縦横の実UIと履歴の選択・更新・回転時保持・閉じる、登録数の前後比較、監視開始・停止・回転時停止を自動操作する。自動送信OFFを確認できた場合のみ監視試験を行い、試験環境・登録枠の物理的な一致は利用者がターミナルで承認する。監視試験による新規履歴の追加はあり得るが既存データの削除は行わない。元の回転設定を復元し、画面・UI XML・結果を `local-private/` に保存する（Git管理外）。Pythonの構文と模擬UI選択処理は確認済み、実機実行は未確認。必要時は `sh verify-pixel-ui.sh` で手動補完し、画面の文字欠け、保存済み履歴・校正の内容、実際のカメラ判定精度、物理回転を確認する。
+
+## 次のPCで再開するときの基準（v0.5.1実績）
 
 | 項目 | 確認内容 |
 |---|---|
 | アプリ | 現場モニター v0.5.1、versionCode 9、パッケージ `jp.skydive.signaltower` |
 | 実装基準のコミット | `07251697348123cd99e5862ea59507cfeb84a649`（信号灯と人数エリアのセット表示、現在状態の視覚化） |
-| リポジトリ | [MasatoshiSano/SignalTowerMonitor](https://github.com/MasatoshiSano/SignalTowerMonitor) の `main`。実装基準以降は引き継ぎ資料の更新も含み得るため、最新コミットは `git log -1 --oneline` で確認 |
+| リポジトリ | [MasatoshiSano/GembaMonitor](https://github.com/MasatoshiSano/GembaMonitor) の `main`。実装基準以降は引き継ぎ資料の更新も含み得るため、最新コミットは `git log -1 --oneline` で確認 |
 | 検証済み環境 | Windows、JDK 17、Android SDK Platform 36 / Build Tools 36.0.0、Pixel 10a、Microsoft Edge / Node.jsによるローカル自動試験 |
 | ビルド | `prepare-people-deps.ps1` で固定3ファイルを検証し、`build-apk.ps1` でAPKと署名検証。モデルの新規取得は利用者承認後 |
 | 最終検証済みAPK | `build/SignalTowerMonitor-debug.apk`、SHA-256 `6794502B5878D9C69B979AA8E0B8147D0FC268B0FF357541D18E9B3218DC63D7`。別PCでは署名鍵・ビルド時の生成物によってハッシュが変わり得る |
 | 最終実機試験 | v0.5.1をPixel 10aにUSB更新。4設備・2人数エリア保持、試験信号灯と2人数エリアのセット、再起動後の設定と既存履歴、LAN応答、幅620pxの名前折り返しを確認。試験終了時の監視は停止、当該試験の実メール送信は0件 |
 
-新PCで最初に `test-core.ps1` を実行し、9種類PASSを確認する。`test-browser.ps1` は既存のNode.js・Edgeが利用できる場合に実行する。依存ファイル・SDK・署名鍵の準備状況を確認したうえで、必要に応じてAPKをビルドする。既存端末を更新する場合は同じ署名鍵が必要。ソース取得だけでは端末内の設備設定・通知設定・校正・履歴は移行されない。
+新PCで最初に `test-core.ps1` または `test-core.sh` を実行し、10種類PASSを確認する。`test-browser.ps1` は既存のNode.js・Edgeが利用できる場合に実行する。依存ファイル・SDK・署名鍵の準備状況を確認したうえで、必要に応じてAPKをビルドする。既存端末を更新する場合は同じ署名鍵が必要。ソース取得だけでは端末内の設備設定・通知設定・校正・履歴は移行されない。
 
 ## 現在の開発状況
 

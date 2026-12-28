@@ -53,6 +53,22 @@ final class Store extends SQLiteOpenHelper {
     final ArrayList<PeopleZone> peopleZones=new ArrayList<>();
     final RecipientDirectory recipientDirectory=new RecipientDirectory();
     private final Context context;
+    // Rectangles in memory match the current preview; on disk retain the legacy landscape basis.
+    private int displayRotation=DisplayRotation.LEGACY_LANDSCAPE;
+    static void rotateRect(RectF r,int from,int to){
+        if(r.isEmpty()||from==to)return;
+        float[] v=DisplayRotation.rect(new float[]{r.left,r.top,r.right,r.bottom},from,to);
+        r.set(v[0],v[1],v[2],v[3]);
+    }
+    static void rotateMachine(Machine m,int from,int to){
+        rotateRect(m.area,from,to);for(RectF lamp:m.lamps)rotateRect(lamp,from,to);
+    }
+    synchronized void setDisplayRotation(int next){
+        if(next==displayRotation)return;
+        for(Machine m:machines)rotateMachine(m,displayRotation,next);
+        for(PeopleZone zone:peopleZones)rotateRect(zone.area,displayRotation,next);
+        displayRotation=next;
+    }
     Store(Context c){super(c,"signals.db",null,1);context=c;load();}
     @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE history (id TEXT NOT NULL, time INTEGER NOT NULL,state INTEGER NOT NULL)");}
     @Override public void onOpen(SQLiteDatabase db){super.onOpen(db);if(!db.isReadOnly())db.execSQL("CREATE INDEX IF NOT EXISTS history_machine_time ON history(id,time)");}
@@ -96,7 +112,10 @@ final class Store extends SQLiteOpenHelper {
         }
         return out;
     }
-    private static JSONArray rect(RectF r)throws JSONException{return new JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom);}
+    private JSONArray rect(RectF r)throws JSONException{
+        float[] v=DisplayRotation.rect(new float[]{r.left,r.top,r.right,r.bottom},displayRotation,DisplayRotation.LEGACY_LANDSCAPE);
+        return new JSONArray().put(v[0]).put(v[1]).put(v[2]).put(v[3]);
+    }
     private static RectF rect(JSONArray a)throws JSONException{return new RectF((float)a.getDouble(0),(float)a.getDouble(1),(float)a.getDouble(2),(float)a.getDouble(3));}
     synchronized void save(){
         try{
