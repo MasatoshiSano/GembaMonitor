@@ -104,13 +104,24 @@ final class DashboardPage {
         "function select(key){query='range='+key;controls.forEach(b=>b.setAttribute('aria-pressed',b.dataset.range===key));history.replaceState(null,'','/?'+query);refresh();}" +
         "controls.forEach(b=>b.addEventListener('click',()=>select(b.dataset.range)));" +
         "from.addEventListener('change',()=>to.setCustomValidity(''));to.addEventListener('change',()=>to.setCustomValidity(''));form.addEventListener('submit',e=>{e.preventDefault();if(from.value>to.value){to.setCustomValidity('終了日は開始日以降にしてください');to.reportValidity();return;}query='from='+encodeURIComponent(from.value)+'&to='+encodeURIComponent(to.value);controls.forEach(b=>b.setAttribute('aria-pressed','false'));history.replaceState(null,'','/?'+query);refresh();});" +
-        "async function refresh(){if(busy)return;busy=true;const requested=query;try{const r=await fetch('/?'+requested,{cache:'no-store'});if(!r.ok)throw Error();" +
-        "const incoming=new DOMParser().parseFromString(await r.text(),'text/html');const replacement=incoming.getElementById('live-content');if(!replacement)throw Error();if(requested!==query)return;" +
+        "async function refresh(){if(busy||document.querySelector('.people-detail:popover-open'))return;busy=true;const requested=query;try{const r=await fetch('/?'+requested,{cache:'no-store'});if(!r.ok)throw Error();" +
+        "const incoming=new DOMParser().parseFromString(await r.text(),'text/html');const replacement=incoming.getElementById('live-content');if(!replacement)throw Error();if(requested!==query||document.querySelector('.people-detail:popover-open'))return;" +
         "const open=new Set(Array.from(document.querySelectorAll('details[open]'),d=>d.id));const y=window.scrollY;document.getElementById('live-content').innerHTML=replacement.innerHTML;" +
         "document.querySelectorAll('details').forEach(d=>d.open=open.has(d.id));document.getElementById('updated').textContent=incoming.getElementById('updated').textContent;" +
         "const badge=document.getElementById('connection');badge.textContent='接続中';badge.classList.remove('offline');window.scrollTo(0,y);" +
         "}catch(e){const badge=document.getElementById('connection');badge.textContent='切断・前回の記録を表示';badge.classList.add('offline');}finally{busy=false;if(requested!==query)refresh();}}" +
         "setInterval(refresh,3000);})();</script>";
+
+    // Touch targeting can snap to a wider neighbouring button. Use the actual tap coordinate.
+    private static final String PEOPLE_TOUCH =
+        "<script>(function(){let start=null;document.addEventListener('touchstart',e=>{const bar=e.target.closest('.people-bar');" +
+        "start=bar&&e.touches.length===1?{bar,x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});" +
+        "document.addEventListener('touchcancel',()=>{start=null;});document.addEventListener('touchend',e=>{const tap=start;start=null;" +
+        "if(!tap||e.changedTouches.length!==1)return;const t=e.changedTouches[0];if(Math.hypot(t.clientX-tap.x,t.clientY-tap.y)>8)return;" +
+        "const button=Array.from(tap.bar.querySelectorAll('button.seg')).find(b=>{const r=b.getBoundingClientRect();" +
+        "return t.clientX>=r.left&&t.clientX<r.right&&t.clientY>=r.top&&t.clientY<r.bottom;});" +
+        "if(button){e.preventDefault();const detail=document.getElementById(button.getAttribute('popovertarget'));if(detail&&!detail.matches(':popover-open'))detail.showPopover();}" +
+        "},{passive:false});})();</script>";
 
     static String date(long value) {
         return new SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.JAPAN).format(new Date(value));
@@ -139,7 +150,7 @@ final class DashboardPage {
         String today=new SimpleDateFormat("yyyy-MM-dd",Locale.JAPAN).format(new Date(now));
         StringBuilder page = new StringBuilder(32768);
         page.append("<!doctype html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>現場モニター</title><style>")
-            .append(STYLE).append(".people-number{font-size:31px;font-weight:750;color:#116b83;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}.people-number small{font-size:13px;margin-left:3px}.people-bar .seg{display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;color:white;font-size:11px;font-weight:700}.people-bar{height:23px}.people-card .card-title{margin-bottom:6px}.people-zones{margin-bottom:24px}.people-periods td{font-variant-numeric:tabular-nums}.people-periods td:nth-child(2){white-space:nowrap}"+VISUAL_STYLE)
+            .append(STYLE).append(".people-number{font-size:31px;font-weight:750;color:#116b83;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}.people-number small{font-size:13px;margin-left:3px}.people-bar .seg{display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;color:white;font-size:11px;font-weight:700}.people-bar{height:23px}.people-bar button.seg{appearance:none;border:0;padding:0;cursor:pointer;container-type:inline-size;font:inherit;font-size:11px;font-weight:700;box-shadow:inset -1px 0 #ffffff22}.people-bar button.seg:focus-visible{outline:2px solid #fff;outline-offset:-2px}.people-segment-label{display:none}@container (min-width:44px){.people-segment-label{display:block}}.people-detail{position:fixed;inset:0;margin:auto;width:min(340px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;border:1px solid var(--line);border-radius:12px;padding:16px;color:var(--ink);background:white;box-shadow:0 5px 30px #142d4150}.people-detail h4{margin:0 0 8px;font-size:18px;overflow-wrap:anywhere}.people-detail p{margin:4px 0;overflow-wrap:anywhere}.people-detail button{margin-top:10px;min-height:44px;width:100%;border:0;border-radius:7px;background:#087b72;color:white;font:inherit;cursor:pointer}.people-card .card-title{margin-bottom:6px}.people-zones{margin-bottom:24px}.people-periods td{font-variant-numeric:tabular-nums}.people-periods td:nth-child(2){white-space:nowrap}"+VISUAL_STYLE)
             .append("</style></head><body data-query='").append(dates==null?"range="+range:"from="+dates.from+"&amp;to="+dates.to).append("'><header><div class='top'><div class='brand'><div class='brandmark' aria-hidden='true'><i></i><i></i><i></i></div><h1>現場モニター</h1></div><div class='connection'>");
         if (remote) page.append("<b id='connection'>接続中</b>");
         page.append("<span id='updated'>最終更新 ").append(date(now)).append("</span></div></div></header><main>");
@@ -180,6 +191,7 @@ final class DashboardPage {
             page.append("</div>");
         }
         page.append("</div></main>");
+        if(!people.isEmpty())page.append(PEOPLE_TOUCH);
         if (remote) page.append(REFRESH);
         return page.append("</body></html>").toString();
     }
@@ -295,8 +307,8 @@ final class DashboardPage {
     }
 
     private static String peopleTrack(StringBuilder page,PeopleArea zone,long start,long end,long observedEnd){
-        page.append("<div class='track people-track' data-people-id='").append(safe(zone.id)).append("'><span class='lane-label' title='").append(safe(zone.name)).append("'>人数 · ").append(safe(zone.name)).append("</span><div class='bar people-bar' role='img' aria-label='").append(safe(zone.name)).append(" の人数時間軸'>");
-        StringBuilder rows=new StringBuilder();long cursor=start;int periods=0;
+        page.append("<div class='track people-track' data-people-id='").append(safe(zone.id)).append("'><span class='lane-label' title='").append(safe(zone.name)).append("'>人数 · ").append(safe(zone.name)).append("</span><div class='bar people-bar' role='group' aria-label='").append(safe(zone.name)).append(" の人数時間軸'>");
+        StringBuilder rows=new StringBuilder(),popovers=new StringBuilder();long cursor=start;int periods=0;
         for(int j=zone.newestFirst.size()-1;j>=0;j--){
             Change change=zone.newestFirst.get(j);
             long from=Math.max(cursor,Math.max(start,change.time));
@@ -305,13 +317,23 @@ final class DashboardPage {
             if(from>cursor)segment(page,cursor,from,"#e2e8ed","未記録",false);
             int count=change.state;
             String background=count<0?"#273b4c":count==0?"#98a5b3":count==1?"#2585a4":count==2?"#176f99":count==3?"#235da5":"#4746a6";
-            page.append("<span class='seg' title='").append(date(from)).append(" – ").append(date(to)).append(" ｜ ").append(countLabel(count))
-                .append("' style='background:").append(background).append(";flex-grow:").append(to-from).append(";'>").append(count<0?"—":count+"人").append("</span>");
+            String segmentId="people-detail-"+safe(zone.id)+"-"+periods;
+            String label=countLabel(count),elapsed=duration(to-from);
+            String description=label+" ｜ "+date(from)+" – "+date(to)+" ｜ "+elapsed;
+            page.append("<button type='button' class='seg' popovertarget='").append(segmentId)
+                .append("' aria-label='").append(description).append("' title='").append(description)
+                .append("' style='background:").append(background).append(";flex-grow:").append(to-from).append(";'>")
+                .append("<span class='people-segment-label'>").append(count<0?"—":count+"人").append("</span></button>");
+            popovers.append("<div class='people-detail' id='").append(segmentId).append("' popover>")
+                .append("<h4>").append(safe(zone.name)).append(" · ").append(label).append("</h4>")
+                .append("<p>開始：").append(date(from)).append("</p><p>終了：").append(date(to))
+                .append("</p><p>継続時間：").append(elapsed).append("</p><button type='button' popovertarget='")
+                .append(segmentId).append("' popovertargetaction='hide'>閉じる</button></div>");
             rows.append("<tr><td>").append(date(from)).append("</td><td>").append(date(to)).append("</td><td>").append(countLabel(count)).append("</td><td>").append(duration(to-from)).append("</td></tr>");
             cursor=to;periods++;
         }
         if(cursor<end)segment(page,cursor,end,"#e2e8ed","未記録",false);
-        page.append("</div></div>");
+        page.append("</div></div>").append(popovers);
         StringBuilder history=new StringBuilder().append("<details id='people-history-").append(safe(zone.id)).append("'><summary>").append(safe(zone.name)).append(" · 人数の滞在履歴 <span>").append(periods).append("区間</span></summary>");
         if(periods==0)history.append("<p class='caption'>この期間の人数記録はありません。</p>");
         else history.append("<div class='table-wrap people-periods'><table><thead><tr><th>開始</th><th>終了</th><th>人数</th><th>時間</th></tr></thead><tbody>").append(rows).append("</tbody></table></div>");

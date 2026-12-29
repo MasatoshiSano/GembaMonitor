@@ -1241,7 +1241,7 @@ public class MainActivity extends Activity {
         TextView heading=text(machineId==null?"設備・人数の履歴":peopleMachineName(machineId)+"　信号灯・人数の履歴",20,INK,true);
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);
         Spinner range=new Spinner(this);range.setContentDescription("履歴の表示期間");range.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"15分","1時間","8時間","24時間","直近250件"}));controls.addView(range,new LinearLayout.LayoutParams(0,dp(48),1));
-        android.webkit.WebView web=new android.webkit.WebView(this);web.getSettings().setUseWideViewPort(true);web.getSettings().setLoadWithOverviewMode(false);layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        android.webkit.WebView web=new android.webkit.WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setUseWideViewPort(true);web.getSettings().setLoadWithOverviewMode(false);layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         String[] ranges={"15m","1h","8h","24h","all"};
         Runnable load=()->{if(dialog.isShowing())web.loadDataWithBaseURL(null,BrowserServer.html(store,false,ranges[Math.max(0,range.getSelectedItemPosition())],null,machineId),"text/html","utf-8",null);};
         range.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){load.run();}public void onNothingSelected(AdapterView<?> p){}});

@@ -79,6 +79,9 @@ public final class DashboardAcceptance {
         check(count(combined,"aria-label='全設備共通の時間軸'")==5,"every track shares identical axis");
         check(combined.contains("作業エリア &lt;A&gt;")&&combined.contains("id='people-history-zone-a'")&&combined.contains("id='people-history-zone-b'"),"independent escaped area names and histories");
         check(combined.contains("<td>2人</td><td>2分0秒</td>")&&combined.contains("<td>0人</td><td>3分0秒</td>"),"start/end and accurate occupancy durations");
+        check(combined.contains("popovertarget='people-detail-zone-a-3'")&&combined.contains("継続時間：2分0秒"),"occupancy segment exposes a tap-accessible detail with duration");
+        String nativePeople=DashboardPage.render(machines,Arrays.asList(peopleA,peopleB),NOW,false,"15m",null);
+        check(nativePeople.contains("popovertargetaction='hide'")&&nativePeople.contains("touchend"),"native history supports accurate touch targeting and closing details");
         check(combined.contains("<td>中断・判定待ち</td>")&&combined.contains("<td>3人</td>"),"unknown distinct from zero and 3 people");
         DashboardPage.PeopleArea pairedA=new DashboardPage.PeopleArea(peopleA.id,peopleA.name,peopleA.current,peopleA.currentSince,peopleA.newestFirst,"A");
         DashboardPage.PeopleArea pairedB=new DashboardPage.PeopleArea(peopleB.id,peopleB.name,peopleB.current,peopleB.currentSince,peopleB.newestFirst,"A");
